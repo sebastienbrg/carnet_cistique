@@ -1,0 +1,22 @@
+{
+  "name": "cistik",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Carnet interactif & synchronisation Cartocistes compatible Excel",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "sync": "python3 scripts/sync_cartos.py"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.21",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}

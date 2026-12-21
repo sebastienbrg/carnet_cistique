@@ -1,0 +1,10 @@
+# Personal Excel workbooks (strictly local, never committed!)
+*.xls
+*.xlsx
+
+# Python & Node environments
+.venv/
+__pycache__/
+node_modules/
+dist/
+.DS_Store
