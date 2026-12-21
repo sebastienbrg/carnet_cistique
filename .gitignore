@@ -1,6 +1,7 @@
 # Personal Excel workbooks (strictly local, never committed!)
 *.xls
 *.xlsx
+.~lock.*
 
 # Python & Node environments
 .venv/
