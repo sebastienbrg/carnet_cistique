@@ -1,4 +1,5 @@
 import type {
+  CacheurProfileData,
   CommunesDb,
   CisteStatus,
   DiffReport,
@@ -14,6 +15,7 @@ import type { GeocodedFoundCiste } from './geocoder';
 export interface AppContext {
   trackedData: TrackedData;
   pulseData: FrancePulseData;
+  cacheurData: CacheurProfileData;
   deptGeoJson: GeoJSON.FeatureCollection;
   communesDb: CommunesDb;
   snapshot: UserWorkbookSnapshot | null;
@@ -33,7 +35,13 @@ export interface AppContext {
   ) => void;
 }
 
-export type NavTabId = 'home' | 'my-map' | 'france-pulse' | 'retro' | 'explorer';
+export type NavTabId =
+  | 'home'
+  | 'my-map'
+  | 'cacheur'
+  | 'france-pulse'
+  | 'retro'
+  | 'explorer';
 
 export function esc(s: unknown): string {
   return String(s ?? '')

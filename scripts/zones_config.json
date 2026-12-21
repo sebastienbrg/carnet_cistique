@@ -1,4 +1,5 @@
 {
+  "cacheur_pseudo": "rochelle",
   "tracked_zones": [
     { "customId": 1, "sheetName": "1-agglo grenobloise", "label": "Agglomération grenobloise", "dept": "38", "idRegion": 46, "codeZone": 9 },
     { "customId": 2, "sheetName": "2-gresivaudan", "label": "Grésivaudan", "dept": "38", "idRegion": 46, "codeZone": 10 },

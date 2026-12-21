@@ -16,6 +16,7 @@ import {
   saveWorkbookSnapshot,
 } from './storage';
 import type {
+  CacheurProfileData,
   CommunesDb,
   DiffReport,
   EnrichedCiste,
@@ -31,6 +32,7 @@ import {
   fmtNum,
   type NavTabId,
 } from './uiHelpers';
+import { renderCacheurView } from './views/cacheurView';
 import {
   type ExplorerInitOpts,
   renderExplorerView,
@@ -62,28 +64,44 @@ async function bootstrap() {
   `;
 
   try {
-    const [trackedResp, pulseResp, deptGeoResp, communesResp, savedSnap, savedStars] =
-      await Promise.all([
-        fetch('./data/zones_tracked.json'),
-        fetch('./data/france_pulse.json'),
-        fetch('./data/departements.geojson'),
-        fetch('./data/communes.json'),
-        loadWorkbookSnapshot(),
-        loadStarredCistes(),
-      ]);
+    const [
+      trackedResp,
+      pulseResp,
+      cacheurResp,
+      deptGeoResp,
+      communesResp,
+      savedSnap,
+      savedStars,
+    ] = await Promise.all([
+      fetch('./data/zones_tracked.json'),
+      fetch('./data/france_pulse.json'),
+      fetch('./data/cacheur_profile.json'),
+      fetch('./data/departements.geojson'),
+      fetch('./data/communes.json'),
+      loadWorkbookSnapshot(),
+      loadStarredCistes(),
+    ]);
 
-    if (!trackedResp.ok || !pulseResp.ok || !deptGeoResp.ok || !communesResp.ok) {
+    if (
+      !trackedResp.ok ||
+      !pulseResp.ok ||
+      !cacheurResp.ok ||
+      !deptGeoResp.ok ||
+      !communesResp.ok
+    ) {
       throw new Error('Impossible de charger les fichiers de données Cartocistes.');
     }
 
     const trackedData = (await trackedResp.json()) as TrackedData;
     const pulseData = (await pulseResp.json()) as FrancePulseData;
+    const cacheurData = (await cacheurResp.json()) as CacheurProfileData;
     const deptGeoJson = (await deptGeoResp.json()) as GeoJSON.FeatureCollection;
     const communesDb = (await communesResp.json()) as CommunesDb;
 
     startApp(
       trackedData,
       pulseData,
+      cacheurData,
       deptGeoJson,
       communesDb,
       savedSnap,
@@ -104,6 +122,7 @@ async function bootstrap() {
 function startApp(
   trackedData: TrackedData,
   pulseData: FrancePulseData,
+  cacheurData: CacheurProfileData,
   deptGeoJson: GeoJSON.FeatureCollection,
   communesDb: CommunesDb,
   initialSnap: UserWorkbookSnapshot | null,
@@ -445,6 +464,10 @@ function startApp(
           <button class="nav-tab ${activeTab === 'my-map' ? 'active' : ''}" data-tab="my-map">
             🗺️ Ma Carte &amp; Sorties
           </button>
+          <button class="nav-tab ${activeTab === 'cacheur' ? 'active' : ''}" data-tab="cacheur">
+            🎁 Mes Cistes Cachées
+            <span class="badge badge-green">${fmtNum(cacheurData.totalHidden)}</span>
+          </button>
           <button class="nav-tab ${activeTab === 'france-pulse' ? 'active' : ''}" data-tab="france-pulse">
             🔥 France : Densité &amp; Pulse
           </button>
@@ -484,6 +507,7 @@ function startApp(
     const ctx: AppContext = {
       trackedData,
       pulseData,
+      cacheurData,
       deptGeoJson,
       communesDb,
       snapshot,
@@ -505,6 +529,8 @@ function startApp(
       renderHomeView(viewContainer, ctx);
     } else if (activeTab === 'my-map') {
       currentCleanup = renderPersonalMapView(viewContainer, ctx);
+    } else if (activeTab === 'cacheur') {
+      currentCleanup = renderCacheurView(viewContainer, ctx);
     } else if (activeTab === 'france-pulse') {
       currentCleanup = renderFrancePulseView(viewContainer, ctx);
     } else if (activeTab === 'retro') {

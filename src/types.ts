@@ -117,3 +117,40 @@ export interface DiffReport {
   premsOpportunities: EnrichedCiste[];
   resolvedNaCount: number;
 }
+
+export interface HiddenCisteEntry {
+  numero: number;
+  nom: string;
+  localisation: string;
+  zoneName: string;
+  dept: string;
+  deptName: string;
+  idRegion: number;
+  codeZone: number | null;
+  statut: CisteStatus;
+  trouveeLe: string;
+  createdQuarter: string;
+  createdYear: number;
+  lat: number;
+  lon: number;
+}
+
+export interface CacheurDeptRanking {
+  dept: string;
+  deptName: string;
+  hiddenCount: number;
+  rank: number | null;
+  totalCacheursInDept: number;
+}
+
+export interface CacheurProfileData {
+  syncedAt: string;
+  pseudo: string;
+  totalHidden: number;
+  nationalRank: number | null;
+  totalNationalCacheurs: number;
+  nationalSurvivalPct: number;
+  deptRankings: CacheurDeptRanking[];
+  cistes: HiddenCisteEntry[];
+}
+

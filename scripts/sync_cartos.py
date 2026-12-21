@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
 Fetches cartociste data from https://cartos.cistes.net/ (pure Python stdlib, zero pip deps)
-and generates two compact static JSON bundles in public/data/:
-  1. zones_tracked.json — Full ciste records + commune centroids for the 35 tracked zones + 3 zz-non localisées
-  2. france_pulse.json  — Nationwide France dataset across all 97 cartocistes (departments + ~600 sub-zones + quarterly creation timelapse 2002->present)
+and generates static JSON bundles in public/data/:
+  1. zones_tracked.json   — Full ciste records + commune centroids for the 35 tracked zones + 3 zz-non localisées
+  2. france_pulse.json    — Nationwide France dataset across all 97 cartocistes (departments + sub-zones + quarterly creation timelapse)
+  3. cacheur_profile.json — Complete nationwide portfolio, rankings, series, visit recency & coordinates for cistes hidden by `cacheur_pseudo` (rochelle)
 """
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -81,7 +82,7 @@ def parse_zone_html(raw_html: str) -> list[list]:
 
 
 def parse_carto_dept_page(dept: str, communes_db: dict) -> dict:
-    """Fetches cartographie{dept}/ to discover idRegion, update dates, and codeZone -> communes/centroid."""
+    """Fetches cartographie{dept}/ to discover idRegion, all codeZones, and codeZone -> communes/centroid."""
     url = f"https://cartos.cistes.net/cartocistes/cartographie{dept}/"
     raw = http_get_bytes(url)
     page = raw.decode("iso-8859-1", errors="replace")
@@ -89,7 +90,10 @@ def parse_carto_dept_page(dept: str, communes_db: dict) -> dict:
     m_reg = re.search(r"export_csv\.php\?idRegion=(\d+)", page) or re.search(r"idRegion=(\d+)", page)
     id_region = int(m_reg.group(1)) if m_reg else None
 
-    # Parse commune options <option value="codeZone">Commune</option>
+    all_code_zones = sorted(
+        set(int(c) for c in re.findall(r"cistesParZone\.php\?idRegion=\d+&codeZone=(\d+)", page))
+    )
+
     zone_communes: dict[int, list[str]] = {}
     for m in re.finditer(r'<option\s+value=["\']?(\d+)["\']?\s*>([^<]+)</option>', page, re.I):
         cz = int(m.group(1))
@@ -97,8 +101,9 @@ def parse_carto_dept_page(dept: str, communes_db: dict) -> dict:
         cname_clean = re.sub(r"\s*\([^)]*\)\s*", "", cname).replace("(*)", "").replace("*", "").strip()
         if cname_clean:
             zone_communes.setdefault(cz, []).append(cname_clean)
+            if cz not in all_code_zones:
+                all_code_zones.append(cz)
 
-    # Compute centroid per codeZone using communes_db
     dept_communes = communes_db.get(dept, {})
     zone_centroids: dict[int, tuple[float, float]] = {}
     for cz, clist in zone_communes.items():
@@ -115,13 +120,14 @@ def parse_carto_dept_page(dept: str, communes_db: dict) -> dict:
     return {
         "dept": dept,
         "idRegion": id_region,
+        "allCodeZones": sorted(set(all_code_zones)),
         "zoneCommunes": zone_communes,
         "zoneCentroids": zone_centroids,
     }
 
 
-def fetch_dept_csv(id_region: int) -> list[tuple[int, str, str, str]]:
-    """Fetches export_csv.php?idRegion=X -> list of (numero, cacheur, nom_zone, statut_letter)."""
+def fetch_dept_csv(id_region: int) -> list[tuple[int, str, str, str, str, str]]:
+    """Fetches export_csv.php?idRegion=X -> list of (numero, nom, loc, cacheur, nom_zone, statut_letter)."""
     url = f"https://cartos.cistes.net/cartocistes/export_csv.php?idRegion={id_region}"
     txt = decode_smart(http_get_bytes(url, timeout=25))
     out = []
@@ -133,11 +139,13 @@ def fetch_dept_csv(id_region: int) -> list[tuple[int, str, str, str]]:
         if not num_s.isdigit():
             continue
         num = int(num_s)
+        nom = html_lib.unescape(parts[1]).strip()
+        loc = html_lib.unescape(parts[2]).strip()
         cacheur = html_lib.unescape(parts[3]).strip()
         nom_zone = html_lib.unescape(parts[4]).strip()
         st_raw = parts[5].strip().rstrip(";")
         st = CSV_STATUS_MAP.get(st_raw, "A")
-        out.append((num, cacheur, nom_zone, st))
+        out.append((num, nom, loc, cacheur, nom_zone, st))
     return out
 
 
@@ -157,7 +165,6 @@ def build_quarters(start_year: int = 2002, start_q: int = 3) -> list[str]:
 
 
 def date_str_to_quarter(d_str: str) -> str | None:
-    # DD-MM-YYYY
     m = re.match(r"^(\d{2})-(\d{2})-(\d{4})$", d_str)
     if not m:
         return None
@@ -170,13 +177,7 @@ def date_str_to_quarter(d_str: str) -> str | None:
     return f"{year}-Q{q}"
 
 
-def build_calibration_curve(dated_samples: list[tuple[int, int]], num_quarters: int, max_ciste_num: int) -> list[tuple[int, int]]:
-    """
-    Given (ciste_num, found_quarter_idx) pairs across thousands of cistes:
-    A ciste cannot be found BEFORE it was created, and newly created cistes are usually found right away,
-    so the lower percentile (10th percentile) of found_quarter_idx in each 2000-ciste bucket tracks creation quarter!
-    We enforce strict non-decreasing monotonicity from (1 -> Q0 = 2002-Q3) up to (max_ciste_num -> last_q).
-    """
+def build_calibration_curve(dated_samples: list[tuple[int, int]], num_quarters: int, max_ciste_num: int) -> list[list[int]]:
     bucket_size = 2000
     buckets: dict[int, list[int]] = {}
     for num, q_idx in dated_samples:
@@ -194,10 +195,8 @@ def build_calibration_curve(dated_samples: list[tuple[int, int]], num_quarters: 
             last_val = max(last_val, est)
         raw_q.append(min(last_val, num_quarters - 1))
 
-    # Anchor start at 0 (2002-Q3) and end at num_quarters - 1
     raw_q[0] = 0
     raw_q[-1] = num_quarters - 1
-    # Interpolate any flat/empty stretches smoothly while preserving monotonicity
     curve = []
     for b, q_idx in enumerate(raw_q):
         upper_num = (b + 1) * bucket_size - 1
@@ -207,7 +206,6 @@ def build_calibration_curve(dated_samples: list[tuple[int, int]], num_quarters: 
 
 
 def ciste_num_to_q_idx(num: int, curve: list[list[int]]) -> int:
-    # Binary search
     lo, hi = 0, len(curve) - 1
     while lo < hi:
         mid = (lo + hi) // 2
@@ -218,10 +216,32 @@ def ciste_num_to_q_idx(num: int, curve: list[list[int]]) -> int:
     return curve[lo][1]
 
 
+def geocode_hint(dept: str, loc_hint: str, cz_centroid: tuple[float, float], communes_db: dict) -> tuple[float, float]:
+    norm = normalize_name(loc_hint)
+    if "ile de re" in norm or norm == "idr":
+        return (46.201, -1.415)
+    dmap = communes_db.get(dept, {})
+    if norm in dmap:
+        return (dmap[norm][0], dmap[norm][1])
+    # Check if a commune name >= 5 chars appears inside the localisation hint
+    best_hit = None
+    best_len = 0
+    for cname, coords in dmap.items():
+        if len(cname) >= 5 and len(cname) > best_len and f" {cname} " in f" {norm} ":
+            best_hit = (coords[0], coords[1])
+            best_len = len(cname)
+    if best_hit:
+        return best_hit
+    return cz_centroid
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     with open(CONFIG_PATH, encoding="utf-8") as f:
         cfg = json.load(f)
+
+    target_pseudo = str(cfg.get("cacheur_pseudo", "rochelle")).strip()
+    target_pseudo_low = target_pseudo.lower()
 
     communes_path = os.path.join(OUT_DIR, "communes.json")
     with open(communes_path, encoding="utf-8") as f:
@@ -236,7 +256,6 @@ def main():
         props = feat.get("properties", {})
         code = str(props.get("code", ""))
         dept_names[code] = props.get("nom", code)
-        # Approximate centroid from first ring
         geom = feat.get("geometry", {})
         coords = geom.get("coordinates", [])
         ring = coords[0] if geom.get("type") == "Polygon" and coords else (coords[0][0] if coords and coords[0] else [])
@@ -245,7 +264,7 @@ def main():
             lats = [pt[1] for pt in ring]
             dept_fallback_centroids[code] = (round(sum(lats) / len(lats), 4), round(sum(lons) / len(lons), 4))
 
-    print("1/4 Discovering all 97 French cartocistes & commune->zone mappings...")
+    print("1/5 Discovering all 97 French cartocistes & commune->zone mappings...")
     js = decode_smart(http_get_bytes("https://cartos.cistes.net/indexCartos/france/jquery.vmap.colorsFrance.js"))
     couleurs = json.loads(re.search(r"\{.*\}", js).group(0))
     active_depts = sorted([k for k, v in couleurs.items() if v.upper() != "#FFFFFF"])
@@ -255,17 +274,25 @@ def main():
     dept_info_map = {d["dept"]: d for d in dept_infos if d["idRegion"] is not None}
     print(f"    Mapped {len(dept_info_map)} departments.")
 
-    print("2/4 Fetching full ciste tables for all 38 tracked zones (35 tabs + 3 zz)...")
+    print("2/5 Fetching full ciste tables for all 38 tracked zones (35 tabs + 3 zz)...")
     all_tracked_defs = []
     for z in cfg["tracked_zones"]:
         all_tracked_defs.append({**z, "colH": z["customId"], "isUnlocalized": False})
     for z in cfg["unlocalized_zones"]:
         all_tracked_defs.append({**z, "customId": None, "isUnlocalized": True})
 
-    def fetch_tracked(zdef):
-        url = f"https://cartos.cistes.net/cartocistes/cistesParZone.php?idRegion={zdef['idRegion']}&codeZone={zdef['codeZone']}"
+    # Cache fetched (idRegion, codeZone) -> parsed cistes so we don't fetch twice for cacheur_profile!
+    zone_html_cache: dict[tuple[int, int], list[list]] = {}
+
+    def fetch_zone_cached(id_reg: int, cz: int) -> list[list]:
+        url = f"https://cartos.cistes.net/cartocistes/cistesParZone.php?idRegion={id_reg}&codeZone={cz}"
         raw_html = decode_smart(http_get_bytes(url, timeout=25))
-        cistes = parse_zone_html(raw_html)
+        return parse_zone_html(raw_html)
+
+    def fetch_tracked(zdef):
+        key = (zdef["idRegion"], zdef["codeZone"])
+        cistes = fetch_zone_cached(key[0], key[1])
+        zone_html_cache[key] = cistes
         dinfo = dept_info_map.get(zdef["dept"], {})
         cz = zdef["codeZone"]
         centroid = dinfo.get("zoneCentroids", {}).get(cz) or dept_fallback_centroids.get(zdef["dept"], (45.2, 5.7))
@@ -292,7 +319,6 @@ def main():
     total_tracked = sum(len(z["cistes"]) for z in tracked_results)
     print(f"    Fetched {total_tracked} cistes across {len(tracked_results)} tracked zones.")
 
-    # Collect dated samples for creation-date calibration curve
     quarters = build_quarters(2002, 3)
     q_to_idx = {q: i for i, q in enumerate(quarters)}
     dated_samples = []
@@ -302,19 +328,17 @@ def main():
             if q_str and q_str in q_to_idx:
                 dated_samples.append((row[0], q_to_idx[q_str]))
 
-    # Also fetch 4 extra diverse old/large zone pages (Paris/75, Bretagne/35, Hérault/34, Alsace/67) for rock-solid early-2002..2026 calibration
     extra_zones = [(1, 1), (9, 1), (27, 1), (5, 1)]
     for reg, cz in extra_zones:
         try:
-            extra_html = decode_smart(http_get_bytes(f"https://cartos.cistes.net/cartocistes/cistesParZone.php?idRegion={reg}&codeZone={cz}", timeout=15))
-            for row in parse_zone_html(extra_html):
+            for row in fetch_zone_cached(reg, cz):
                 q_str = date_str_to_quarter(row[4])
                 if q_str and q_str in q_to_idx:
                     dated_samples.append((row[0], q_to_idx[q_str]))
         except Exception:
             pass
 
-    print("3/4 Fetching nationwide CSV exports across all 97 departments...")
+    print("3/5 Fetching nationwide CSV exports across all 97 departments...")
     def fetch_nationwide_dept(dinfo):
         dept = dinfo["dept"]
         reg = dinfo["idRegion"]
@@ -334,10 +358,15 @@ def main():
     calibration = build_calibration_curve(dated_samples, len(quarters), max_ciste_num)
     num_q = len(quarters)
 
-    print("4/4 Aggregating nationwide density & quarterly pulse datasets...")
+    print("4/5 Aggregating nationwide density, rankings & quarterly pulse datasets...")
     departments_out = {}
     subzones_out = []
     grand_total = 0
+    grand_active = 0
+    national_cacheurs: dict[str, int] = {}
+    dept_cacheur_maps: dict[str, dict[str, int]] = {}
+    cacheur_hidden_by_num: dict[int, dict] = {}
+    depts_with_target_cacheur: set[str] = set()
 
     for dept, reg, rows in sorted(nationwide_raw, key=lambda x: x[0]):
         dinfo = dept_info_map[dept]
@@ -346,9 +375,10 @@ def main():
         disappeared = 0
         ad = 0
         cacheurs_count: dict[str, int] = {}
+        cacheurs_low_count: dict[str, int] = {}
         by_subzone: dict[str, list] = {}
 
-        for num, cacheur, nom_zone, st in rows:
+        for num, nom, loc, cacheur, nom_zone, st in rows:
             qi = ciste_num_to_q_idx(num, calibration)
             q_created[qi] += 1
             if st == "A":
@@ -359,6 +389,25 @@ def main():
                 ad += 1
             if cacheur:
                 cacheurs_count[cacheur] = cacheurs_count.get(cacheur, 0) + 1
+                clow = cacheur.lower()
+                cacheurs_low_count[clow] = cacheurs_low_count.get(clow, 0) + 1
+                national_cacheurs[clow] = national_cacheurs.get(clow, 0) + 1
+
+                if clow == target_pseudo_low:
+                    depts_with_target_cacheur.add(dept)
+                    cacheur_hidden_by_num[num] = {
+                        "numero": num,
+                        "nom": nom,
+                        "localisation": loc,
+                        "zoneName": nom_zone,
+                        "dept": dept,
+                        "deptName": dept_names.get(dept, f"Département {dept}"),
+                        "idRegion": reg,
+                        "codeZone": None,
+                        "statut": st,
+                        "trouveeLe": "----------",
+                    }
+
             zkey = nom_zone or "Autre"
             if zkey not in by_subzone:
                 by_subzone[zkey] = [0, 0, [0] * num_q]
@@ -368,6 +417,8 @@ def main():
             by_subzone[zkey][2][qi] += 1
 
         grand_total += len(rows)
+        grand_active += active
+        dept_cacheur_maps[dept] = cacheurs_low_count
         top_cacheurs = sorted(cacheurs_count.items(), key=lambda x: -x[1])[:5]
         d_centroid = dept_fallback_centroids.get(dept, (46.5, 2.5))
 
@@ -385,7 +436,6 @@ def main():
             "qCreated": q_created,
         }
 
-        # Match subzones to centroids where possible, or distribute gracefully around dept centroid
         z_centroids = list(dinfo.get("zoneCentroids", {}).values())
         for idx_sz, (zname, (ztot, zact, zq)) in enumerate(sorted(by_subzone.items())):
             if idx_sz < len(z_centroids):
@@ -401,6 +451,89 @@ def main():
                 "active": zact,
                 "qCreated": zq,
             })
+
+    print(f"5/5 Enriching {len(cacheur_hidden_by_num)} cistes hidden by '{target_pseudo}' across {sorted(depts_with_target_cacheur)}...")
+    zones_to_fetch = []
+    for dept in sorted(depts_with_target_cacheur):
+        dinfo = dept_info_map[dept]
+        reg = dinfo["idRegion"]
+        for cz in dinfo["allCodeZones"]:
+            if (reg, cz) not in zone_html_cache:
+                zones_to_fetch.append((reg, cz))
+
+    if zones_to_fetch:
+        def fetch_pair(pair):
+            return (pair, fetch_zone_cached(pair[0], pair[1]))
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for pair, parsed in ex.map(fetch_pair, zones_to_fetch):
+                zone_html_cache[pair] = parsed
+
+    # Apply clean HTML fields (UTF-8 accents + trouveeLe + codeZone) to target cacheur's cistes
+    for (reg, cz), rows in zone_html_cache.items():
+        for num, nom, loc, cacheur, trouvee, st in rows:
+            if num in cacheur_hidden_by_num:
+                item = cacheur_hidden_by_num[num]
+                item["nom"] = nom
+                item["localisation"] = loc
+                item["trouveeLe"] = trouvee
+                item["statut"] = st
+                item["codeZone"] = cz
+
+    # Compute coordinates & creation quarter for each hidden ciste
+    hidden_list = []
+    for num in sorted(cacheur_hidden_by_num):
+        it = cacheur_hidden_by_num[num]
+        dept = it["dept"]
+        dinfo = dept_info_map.get(dept, {})
+        cz = it["codeZone"]
+        cz_centroid = (
+            dinfo.get("zoneCentroids", {}).get(cz)
+            if cz is not None
+            else None
+        ) or dept_fallback_centroids.get(dept, (45.2, 5.7))
+        lat, lon = geocode_hint(dept, it["localisation"], cz_centroid, communes_db)
+
+        est_qi = ciste_num_to_q_idx(num, calibration)
+        found_q = date_str_to_quarter(it["trouveeLe"])
+        if found_q and found_q in q_to_idx:
+            est_qi = min(est_qi, q_to_idx[found_q])
+        created_q = quarters[est_qi]
+
+        hidden_list.append({
+            "numero": num,
+            "nom": it["nom"],
+            "localisation": it["localisation"],
+            "zoneName": it["zoneName"],
+            "dept": dept,
+            "deptName": it["deptName"],
+            "idRegion": it["idRegion"],
+            "codeZone": cz,
+            "statut": it["statut"],
+            "trouveeLe": it["trouveeLe"],
+            "createdQuarter": created_q,
+            "createdYear": int(created_q[:4]),
+            "lat": lat,
+            "lon": lon,
+        })
+
+    # Compute national & departmental rankings for target_pseudo
+    sorted_nat = sorted(national_cacheurs.items(), key=lambda x: -x[1])
+    nat_rank = next((i + 1 for i, (k, _) in enumerate(sorted_nat) if k == target_pseudo_low), None)
+    total_nat_cacheurs = len(sorted_nat)
+
+    dept_rankings = []
+    for dept in sorted(depts_with_target_cacheur):
+        dmap = dept_cacheur_maps.get(dept, {})
+        s_dept = sorted(dmap.items(), key=lambda x: -x[1])
+        drank = next((i + 1 for i, (k, _) in enumerate(s_dept) if k == target_pseudo_low), None)
+        dept_rankings.append({
+            "dept": dept,
+            "deptName": dept_names.get(dept, dept),
+            "hiddenCount": dmap.get(target_pseudo_low, 0),
+            "rank": drank,
+            "totalCacheursInDept": len(s_dept),
+        })
+    dept_rankings.sort(key=lambda x: -x["hiddenCount"])
 
     synced_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -426,9 +559,23 @@ def main():
             "subzones": subzones_out,
         }, f, ensure_ascii=False, separators=(",", ":"))
 
-    print(f"Done! Saved:")
-    print(f"  - {tracked_path} ({os.path.getsize(tracked_path) / 1024:.1f} KB, {total_tracked} tracked cistes)")
-    print(f"  - {pulse_path} ({os.path.getsize(pulse_path) / 1024:.1f} KB, {grand_total} France cistes, {len(subzones_out)} subzones)")
+    cacheur_path = os.path.join(OUT_DIR, "cacheur_profile.json")
+    with open(cacheur_path, "w", encoding="utf-8") as f:
+        json.dump({
+            "syncedAt": synced_at,
+            "pseudo": target_pseudo,
+            "totalHidden": len(hidden_list),
+            "nationalRank": nat_rank,
+            "totalNationalCacheurs": total_nat_cacheurs,
+            "nationalSurvivalPct": round((grand_active / max(1, grand_total)) * 100, 1),
+            "deptRankings": dept_rankings,
+            "cistes": hidden_list,
+        }, f, ensure_ascii=False, separators=(",", ":"))
+
+    print("Done! Saved:")
+    print(f"  - {tracked_path} ({os.path.getsize(tracked_path) / 1024:.1f} KB)")
+    print(f"  - {pulse_path} ({os.path.getsize(pulse_path) / 1024:.1f} KB)")
+    print(f"  - {cacheur_path} ({os.path.getsize(cacheur_path) / 1024:.1f} KB, {len(hidden_list)} cistes by {target_pseudo}, France rank #{nat_rank}/{total_nat_cacheurs})")
 
 
 if __name__ == "__main__":
