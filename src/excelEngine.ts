@@ -190,12 +190,14 @@ export function parseUserExcel(
 
 export function buildEnrichedCatalog(
   trackedData: TrackedData,
-  snapshot: UserWorkbookSnapshot | null
+  snapshot: UserWorkbookSnapshot | null,
+  ownPseudo = 'rochelle'
 ): {
   allCistes: EnrichedCiste[];
   byNumero: Map<number, EnrichedCiste>;
   diff: DiffReport;
 } {
+  const ownLow = ownPseudo.trim().toLowerCase();
   const foundSet = new Set<number>(
     snapshot ? snapshot.foundCistes.map((f) => f.numero) : []
   );
@@ -215,11 +217,14 @@ export function buildEnrichedCatalog(
   for (const z of trackedData.zones) {
     for (const tuple of z.cistes) {
       const [numero, nom, localisation, cacheur, trouveeLe, statut] = tuple;
+      const isOwnHidden =
+        Boolean(ownLow) && cacheur.trim().toLowerCase() === ownLow;
       const isFound = foundSet.has(numero);
       const prevStatut = hasBaseline ? baseline[numero] : undefined;
       const isNewSinceImport = Boolean(hasBaseline && prevStatut === undefined);
       const isNeverFound = !trouveeLe || /^-+$/.test(trouveeLe.trim());
-      const isPrems = !isFound && statut === 'A' && isNeverFound;
+      // One never hunts one's own hidden cistes!
+      const isPrems = !isFound && !isOwnHidden && statut === 'A' && isNeverFound;
 
       const item: EnrichedCiste = {
         numero,
@@ -236,6 +241,7 @@ export function buildEnrichedCatalog(
         idRegion: z.idRegion,
         codeZone: z.codeZone,
         isFound,
+        isOwnHidden,
         isNewSinceImport,
         isPrems,
         prevStatut,

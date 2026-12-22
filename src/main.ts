@@ -151,7 +151,11 @@ function startApp(
   let geocodedFinds: GeocodedFoundCiste[] = [];
 
   function recomputeDerived() {
-    const built = buildEnrichedCatalog(trackedData, snapshot);
+    const built = buildEnrichedCatalog(
+      trackedData,
+      snapshot,
+      cacheurData.pseudo
+    );
     allCistes = built.allCistes;
     byNumero = built.byNumero;
     diff = built.diff;

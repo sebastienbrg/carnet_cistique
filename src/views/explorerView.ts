@@ -34,8 +34,10 @@ export function renderExplorerView(
     const q = searchQuery.trim().toLowerCase();
     return ctx.allCistes
       .filter((c) => {
-        if (mode === 'todo' && (c.isFound || c.statut !== 'A')) return false;
-        if (mode === 'active' && c.statut !== 'A') return false;
+        if (mode === 'todo' && (c.isFound || c.isOwnHidden || c.statut !== 'A'))
+          return false;
+        if (mode === 'active' && (c.isOwnHidden || c.statut !== 'A'))
+          return false;
         if (mode === 'new' && !c.isNewSinceImport) return false;
         if (mode === 'prems' && !c.isPrems) return false;
         if (mode === 'starred' && !ctx.starred.has(c.numero)) return false;

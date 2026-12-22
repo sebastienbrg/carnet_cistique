@@ -155,11 +155,13 @@ export function renderPersonalMapView(
     }
 
     if (showZonesLayer) {
+      const ownLow = ctx.cacheurData.pseudo.trim().toLowerCase();
       for (const z of ctx.trackedData.zones) {
         if (z.isUnlocalized) continue;
         let activeTotal = 0;
         let activeFound = 0;
         for (const c of z.cistes) {
+          if (c[3].trim().toLowerCase() === ownLow) continue; // Exclude own hidden cistes
           if (c[5] === 'A') {
             activeTotal++;
             if (foundSet.has(c[0])) activeFound++;
@@ -230,10 +232,14 @@ export function renderPersonalMapView(
     const zoneCistes = ctx.allCistes.filter(
       (c) => c.sheetName === zone.sheetName
     );
-    const activeTotal = zoneCistes.filter((c) => c.statut === 'A').length;
-    const activeFound = zoneCistes.filter(
-      (c) => c.statut === 'A' && c.isFound
+    const searchableActive = zoneCistes.filter(
+      (c) => c.statut === 'A' && !c.isOwnHidden
+    );
+    const ownActiveCount = zoneCistes.filter(
+      (c) => c.statut === 'A' && c.isOwnHidden
     ).length;
+    const activeTotal = searchableActive.length;
+    const activeFound = searchableActive.filter((c) => c.isFound).length;
     const todoCount = activeTotal - activeFound;
 
     summaryEl.innerHTML = `
@@ -242,9 +248,10 @@ export function renderPersonalMapView(
         <div style="color:var(--text-muted); font-size:13px;">
           ${
             ctx.snapshot
-              ? `<strong>${fmtNum(todoCount)}</strong> actives à chercher • <strong>${fmtNum(activeFound)}</strong> / ${fmtNum(activeTotal)} actives trouvées`
-              : `<strong>${fmtNum(activeTotal)}</strong> cistes actives sur ${fmtNum(zoneCistes.length)}`
+              ? `<strong>${fmtNum(todoCount)}</strong> actives à chercher • <strong>${fmtNum(activeFound)}</strong> / ${fmtNum(activeTotal)} trouvées`
+              : `<strong>${fmtNum(activeTotal)}</strong> actives à chercher`
           }
+          ${ownActiveCount > 0 ? ` • <span title="Exclues des cistes à chercher">🎁 ${fmtNum(ownActiveCount)} posées par ${esc(ctx.cacheurData.pseudo)}</span>` : ''}
         </div>
       </div>
     `;
@@ -253,7 +260,7 @@ export function renderPersonalMapView(
     const filtered = zoneCistes
       .filter((c) => {
         if (sideMode === 'todo') {
-          if (c.statut !== 'A' || c.isFound) return false;
+          if (c.statut !== 'A' || c.isFound || c.isOwnHidden) return false;
         } else {
           if (!c.isFound) return false;
         }

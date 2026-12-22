@@ -20,7 +20,8 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
     const { diff, trackedData } = ctx;
     const syncDateFr = formatIsoFr(trackedData.syncedAt.slice(0, 10));
 
-    // Compute per-zone completion stats
+    // Compute per-zone completion stats (excluding cistes hidden by rochelle herself!)
+    const ownLow = ctx.cacheurData.pseudo.trim().toLowerCase();
     const foundSet = new Set(snap ? snap.foundCistes.map((f) => f.numero) : []);
     const zoneCards = trackedData.zones
       .filter((z) => !z.isUnlocalized)
@@ -28,7 +29,12 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
         let activeTotal = 0;
         let activeFound = 0;
         let anyFound = 0;
+        let ownHiddenInZone = 0;
         for (const c of z.cistes) {
+          if (c[3].trim().toLowerCase() === ownLow) {
+            ownHiddenInZone++;
+            continue;
+          }
           const isF = foundSet.has(c[0]);
           if (isF) anyFound++;
           if (c[5] === 'A') {
@@ -39,7 +45,15 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
         const remaining = activeTotal - activeFound;
         const pct =
           activeTotal > 0 ? Math.round((activeFound / activeTotal) * 100) : 0;
-        return { z, activeTotal, activeFound, anyFound, remaining, pct };
+        return {
+          z,
+          activeTotal,
+          activeFound,
+          anyFound,
+          remaining,
+          pct,
+          ownHiddenInZone,
+        };
       });
 
     const totalActiveAcrossZones = zoneCards.reduce(

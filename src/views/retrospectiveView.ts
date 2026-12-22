@@ -61,7 +61,7 @@ export function renderRetrospectiveView(
   // Count remaining active unfound cistes per cacheur across tracked zones
   const remainingByCacheur = new Map<string, number>();
   for (const c of ctx.allCistes) {
-    if (c.statut === 'A' && !c.isFound && c.cacheur) {
+    if (c.statut === 'A' && !c.isFound && !c.isOwnHidden && c.cacheur) {
       remainingByCacheur.set(
         c.cacheur,
         (remainingByCacheur.get(c.cacheur) || 0) + 1

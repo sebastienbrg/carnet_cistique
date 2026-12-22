@@ -106,6 +106,7 @@ export interface EnrichedCiste {
   idRegion: number;
   codeZone: number;
   isFound: boolean;
+  isOwnHidden: boolean;
   isNewSinceImport: boolean;
   isPrems: boolean;
   prevStatut?: string;
