@@ -12,11 +12,20 @@ import {
 type CacheurListMode =
   | 'recent-visits'
   | 'awaiting-prems'
+  | 'most-popular'
+  | 'toughest'
   | 'sleeping'
   | 'maintenance'
   | 'all';
 
 interface EnrichedHidden extends HiddenCisteEntry {
+  exactHiddenDate: string;
+  exactCreatedYear: number;
+  interestedCount: number;
+  findersCount: number;
+  solvePct: number | null;
+  premsWinner: string;
+  pendingPreview: string[];
   visitIso: string; // YYYY-MM-DD or ''
   daysSinceVisit: number | null;
   recencyBucket:
@@ -143,8 +152,28 @@ export function renderCacheurView(
     coordCounts.set(cKey, idx + 1);
     const [jitterLat, jitterLon] = applyMicroSpiral(c.lat, c.lon, idx);
 
+    const rStat = ctx.rochelleStats?.cistes[String(c.numero)];
+    const exactHiddenDate = rStat?.hiddenDate || c.createdQuarter;
+    const hm = /(\d{4})$/.exec(exactHiddenDate);
+    const exactCreatedYear = hm ? Number(hm[1]) : c.createdYear;
+    const interestedCount = rStat?.interestedCount ?? 0;
+    const findersCount = rStat?.findersCount ?? 0;
+    const solvePct =
+      interestedCount > 0
+        ? Math.round((findersCount / interestedCount) * 100)
+        : null;
+    const premsWinner = rStat?.prems ? `${rStat.prems[0]} (${rStat.prems[1]})` : '';
+    const pendingPreview = rStat?.pendingPreview || [];
+
     return {
       ...c,
+      exactHiddenDate,
+      exactCreatedYear,
+      interestedCount,
+      findersCount,
+      solvePct,
+      premsWinner,
+      pendingPreview,
       visitIso,
       daysSinceVisit,
       recencyBucket,
@@ -176,8 +205,8 @@ export function renderCacheurView(
           lastVisitDisplay = x.trouveeLe;
         }
       }
-      const minY = Math.min(...list.map((x) => x.createdYear));
-      const maxY = Math.max(...list.map((x) => x.createdYear));
+      const minY = Math.min(...list.map((x) => x.exactCreatedYear));
+      const maxY = Math.max(...list.map((x) => x.exactCreatedYear));
       return {
         title: list[0].seriesKey!,
         dept: list[0].dept,
@@ -222,13 +251,17 @@ export function renderCacheurView(
           .replace('.', ',')
       : null;
 
-  // Creations by year
+  // Creations by exact official hidden year!
   const byCreatedYear = new Map<number, number>();
+  let totalFindsReceived = 0;
+  let totalRegistrationsReceived = 0;
   for (const c of enriched) {
     byCreatedYear.set(
-      c.createdYear,
-      (byCreatedYear.get(c.createdYear) || 0) + 1
+      c.exactCreatedYear,
+      (byCreatedYear.get(c.exactCreatedYear) || 0) + 1
     );
+    totalFindsReceived += c.findersCount;
+    totalRegistrationsReceived += c.interestedCount;
   }
   const createdYears = Array.from(byCreatedYear.keys()).sort((a, b) => a - b);
   const maxCreatedYearVal = Math.max(1, ...Array.from(byCreatedYear.values()));
@@ -299,13 +332,15 @@ export function renderCacheurView(
     const q = searchQuery.trim().toLowerCase();
     const out = enriched.filter((c) => {
       if (filterDept !== 'ALL' && c.dept !== filterDept) return false;
-      if (filterYear !== null && c.createdYear !== filterYear) return false;
+      if (filterYear !== null && c.exactCreatedYear !== filterYear) return false;
       if (filterSeries !== null && c.seriesKey !== filterSeries) return false;
       if (filterBucket !== null && c.recencyBucket !== filterBucket)
         return false;
 
       if (filterBucket === null && filterSeries === null && filterYear === null) {
         if (listMode === 'awaiting-prems' && c.recencyBucket !== 'prems')
+          return false;
+        if (listMode === 'toughest' && (c.statut !== 'A' || c.interestedCount < 8))
           return false;
         if (
           listMode === 'sleeping' &&
@@ -318,7 +353,7 @@ export function renderCacheurView(
 
       if (q) {
         const hay =
-          `${c.numero} ${c.nom} ${c.localisation} ${c.zoneName} ${c.dept}`.toLowerCase();
+          `${c.numero} ${c.nom} ${c.localisation} ${c.zoneName} ${c.dept} ${c.premsWinner}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -331,6 +366,18 @@ export function renderCacheurView(
         }
         return b.numero - a.numero;
       });
+    } else if (listMode === 'most-popular') {
+      out.sort(
+        (a, b) =>
+          b.findersCount - a.findersCount ||
+          b.interestedCount - a.interestedCount
+      );
+    } else if (listMode === 'toughest') {
+      out.sort(
+        (a, b) =>
+          (a.solvePct ?? 100) - (b.solvePct ?? 100) ||
+          b.interestedCount - a.interestedCount
+      );
     } else if (listMode === 'sleeping') {
       out.sort((a, b) =>
         (a.visitIso || '9999').localeCompare(b.visitIso || '9999')
@@ -430,11 +477,65 @@ export function renderCacheurView(
         </div>
 
         <div class="kpi-card">
-          <div class="kpi-label">📚 Séries &amp; Circuits créés</div>
-          <div class="kpi-value" style="color:var(--blue);">${fmtNum(detectedSeries.length)}</div>
-          <div class="kpi-sub">Balades de 3 à ${detectedSeries.length ? Math.max(...detectedSeries.map((s) => s.cistes.length)) : 0} cistes</div>
+          <div class="kpi-label">👣 Trouvailles offertes aux chercheurs</div>
+          <div class="kpi-value" style="color:var(--blue);">${totalFindsReceived > 0 ? fmtNum(totalFindsReceived) : fmtNum(detectedSeries.length)}</div>
+          <div class="kpi-sub">
+            ${
+              totalFindsReceived > 0
+                ? `Sur ${fmtNum(totalRegistrationsReceived)} inscriptions à vos énigmes !`
+                : `${fmtNum(detectedSeries.length)} séries & circuits créés`
+            }
+          </div>
         </div>
       </div>
+
+      ${
+        ctx.rochelleStats
+          ? `
+      <!-- Top Fans, Prem's Champions & Active Riddle Solvers -->
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-bottom: 18px;">
+        <div class="card" style="margin-bottom:0;">
+          <h3 class="card-title" style="margin-bottom:10px;">💚 Vos plus fidèles Trouveurs</h3>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">
+            ${ctx.rochelleStats.topFans
+              .slice(0, 10)
+              .map(
+                ([name, cnt], idx) =>
+                  `<span class="badge badge-green" style="font-size:12.5px; padding:4px 9px;">${idx + 1}. ${esc(name)} (${fmtNum(cnt)})</span>`
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0;">
+          <h3 class="card-title" style="margin-bottom:10px;">⚡ Champions du "Prem's" sur vos boîtes</h3>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">
+            ${ctx.rochelleStats.topPremsHunters
+              .slice(0, 10)
+              .map(
+                ([name, cnt], idx) =>
+                  `<span class="badge badge-amber" style="font-size:12.5px; padding:4px 9px;">${idx + 1}. ${esc(name)} (${fmtNum(cnt)} Prem's)</span>`
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:0;">
+          <h3 class="card-title" style="margin-bottom:10px;">🧐 Énigmes ouvertes à décrypter</h3>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">
+            ${ctx.rochelleStats.topPendingSeekers
+              .slice(0, 10)
+              .map(
+                ([name, cnt]) =>
+                  `<span class="badge badge-blue" style="font-size:12.5px; padding:4px 9px;">${esc(name)} (${fmtNum(cnt)} en étude)</span>`
+              )
+              .join('')}
+          </div>
+        </div>
+      </div>
+      `
+          : ''
+      }
 
       <!-- Map + Charts Row -->
       <div class="map-split" style="margin-bottom: 18px;">
@@ -562,6 +663,12 @@ export function renderCacheurView(
           <button class="pill-btn ${listMode === 'awaiting-prems' && !hasCustomChip ? 'active' : ''}" data-lmode="awaiting-prems">
             🌟 En attente de Prem's (${awaitingPrems.length})
           </button>
+          <button class="pill-btn ${listMode === 'most-popular' && !hasCustomChip ? 'active' : ''}" data-lmode="most-popular">
+            🏆 Les plus trouvées
+          </button>
+          <button class="pill-btn ${listMode === 'toughest' && !hasCustomChip ? 'active' : ''}" data-lmode="toughest">
+            🧩 Énigmes les plus coriaces
+          </button>
           <button class="pill-btn ${listMode === 'sleeping' && !hasCustomChip ? 'active' : ''}" data-lmode="sleeping">
             😴 Belles endormies +3 ans (${sleepingList.length})
           </button>
@@ -601,7 +708,9 @@ export function renderCacheurView(
                 <th>Nom de la ciste</th>
                 <th>Dép. &amp; Zone</th>
                 <th>Localisation</th>
-                <th>Posée vers</th>
+                <th>Posée le</th>
+                <th title="Nombre de trouveurs / Nombre de chercheurs inscrits sur l'énigme">Trouveurs / Inscrits</th>
+                <th>Prem's</th>
                 <th title="Date de la dernière visite enregistrée sur cistes.net">Dernier trouveur</th>
                 <th>Statut</th>
               </tr>
@@ -609,7 +718,7 @@ export function renderCacheurView(
             <tbody>
               ${
                 filtered.length === 0
-                  ? `<tr><td colspan="7" style="text-align:center; padding:22px; color:var(--text-muted);">Aucune ciste ne correspond à ce filtre.</td></tr>`
+                  ? `<tr><td colspan="9" style="text-align:center; padding:22px; color:var(--text-muted);">Aucune ciste ne correspond à ce filtre.</td></tr>`
                   : filtered
                       .map((c) => {
                         let recencyTag = '';
@@ -618,11 +727,15 @@ export function renderCacheurView(
                             '<span class="badge badge-amber" style="margin-left:6px;">Attend son Prem\'s !</span>';
                         } else if (c.daysSinceVisit !== null && c.daysSinceVisit <= 30) {
                           recencyTag =
-                            '<span class="badge badge-green" style="margin-left:6px;">🔥 Visitée ce mois-ci !</span>';
+                            '<span class="badge badge-green" style="margin-left:6px;">🔥 Ce mois-ci !</span>';
                         } else if (c.daysSinceVisit !== null && c.daysSinceVisit > 365 * 4 && c.statut === 'A') {
                           const yrs = Math.floor(c.daysSinceVisit / 365);
-                          recencyTag = `<span class="badge" style="background:#ede9fe; color:#5b21b6; margin-left:6px;">😴 ${yrs} ans sans visite</span>`;
+                          recencyTag = `<span class="badge" style="background:#ede9fe; color:#5b21b6; margin-left:6px;">😴 ${yrs} ans</span>`;
                         }
+                        const pendingTip =
+                          c.pendingPreview.length > 0
+                            ? `Derniers chercheurs inscrits sur la piste : ${c.pendingPreview.join(', ')}`
+                            : '';
                         return `
                           <tr>
                             <td>
@@ -633,7 +746,16 @@ export function renderCacheurView(
                             <td><strong>${esc(c.nom)}</strong></td>
                             <td><span class="badge badge-green">${esc(c.dept)}</span> ${esc(c.zoneName)}</td>
                             <td>${esc(c.localisation)}</td>
-                            <td>${esc(c.createdQuarter)}</td>
+                            <td style="white-space:nowrap;">${esc(c.exactHiddenDate)}</td>
+                            <td title="${esc(pendingTip)}">
+                              <strong>${c.findersCount}</strong> / ${c.interestedCount}
+                              ${
+                                c.solvePct !== null
+                                  ? `<span style="font-size:12px; color:var(--text-muted);">(${c.solvePct}%)</span>`
+                                  : ''
+                              }
+                            </td>
+                            <td style="font-size:12.5px;">${c.premsWinner ? esc(c.premsWinner) : '—'}</td>
                             <td>
                               <strong>${formatLastFinderHtml(c.trouveeLe)}</strong>
                               ${recencyTag}

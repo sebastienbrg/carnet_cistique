@@ -155,3 +155,50 @@ export interface CacheurProfileData {
   cistes: HiddenCisteEntry[];
 }
 
+export interface GraphPlayerNode {
+  id: string;
+  label: string;
+  hidden: number;
+  found: number;
+  interested: number;
+  prems: number;
+  mainDept: string;
+  /** { deptCode: [hiddenInDept, foundInDept] } */
+  byDept: Record<string, [number, number]>;
+}
+
+/** [hiderIdx, finderIdx, findsCount, interestedOnlyCount, topDept] */
+export type HiderFinderEdgeTuple = [number, number, number, number, string];
+
+/** [playerAIdx, playerBIdx, sameDayCount, latestDateFr, topDept] */
+export type CoFinderEdgeTuple = [number, number, number, string, string];
+
+export interface CommunityGraphData {
+  syncedAt: string;
+  focusPseudo: string;
+  fetchedCistes: number;
+  totalTargetCistes: number;
+  players: GraphPlayerNode[];
+  hiderFinderEdges: HiderFinderEdgeTuple[];
+  coFinderEdges: CoFinderEdgeTuple[];
+}
+
+export interface RochellePerCisteStats {
+  hiddenDate: string;
+  interestedCount: number;
+  findersCount: number;
+  prems: [string, string] | null;
+  medianSolveDays: number | null;
+  pendingPreview: string[];
+}
+
+export interface RochelleCistesStatsData {
+  syncedAt: string;
+  pseudo: string;
+  topFans: [string, number][];
+  topPremsHunters: [string, number][];
+  topPendingSeekers: [string, number][];
+  cistes: Record<string, RochellePerCisteStats>;
+}
+
+

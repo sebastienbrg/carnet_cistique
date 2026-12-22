@@ -1,11 +1,13 @@
 import type {
   CacheurProfileData,
+  CommunityGraphData,
   CommunesDb,
   CisteStatus,
   DiffReport,
   EnrichedCiste,
   FoundCiste,
   FrancePulseData,
+  RochelleCistesStatsData,
   TrackedData,
   TrackedZone,
   UserWorkbookSnapshot,
@@ -16,6 +18,8 @@ export interface AppContext {
   trackedData: TrackedData;
   pulseData: FrancePulseData;
   cacheurData: CacheurProfileData;
+  communityGraph: CommunityGraphData | null;
+  rochelleStats: RochelleCistesStatsData | null;
   deptGeoJson: GeoJSON.FeatureCollection;
   communesDb: CommunesDb;
   snapshot: UserWorkbookSnapshot | null;
@@ -39,6 +43,7 @@ export type NavTabId =
   | 'home'
   | 'my-map'
   | 'cacheur'
+  | 'network'
   | 'france-pulse'
   | 'retro'
   | 'explorer';

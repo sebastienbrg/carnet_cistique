@@ -1,7 +1,8 @@
-# Personal Excel workbooks (strictly local, never committed!)
+# Personal Excel workbooks & local crawl cache (strictly local, never committed!)
 *.xls
 *.xlsx
 .~lock.*
+data_cache/
 
 # Python & Node environments
 .venv/

@@ -17,11 +17,13 @@ import {
 } from './storage';
 import type {
   CacheurProfileData,
+  CommunityGraphData,
   CommunesDb,
   DiffReport,
   EnrichedCiste,
   FoundCiste,
   FrancePulseData,
+  RochelleCistesStatsData,
   TrackedData,
   TrackedZone,
   UserWorkbookSnapshot,
@@ -39,6 +41,7 @@ import {
 } from './views/explorerView';
 import { renderFrancePulseView } from './views/francePulseView';
 import { renderHomeView } from './views/homeView';
+import { renderNetworkGraphView } from './views/networkGraphView';
 import { renderPersonalMapView } from './views/personalMapView';
 import { renderRetrospectiveView } from './views/retrospectiveView';
 
@@ -68,6 +71,8 @@ async function bootstrap() {
       trackedResp,
       pulseResp,
       cacheurResp,
+      graphResp,
+      rStatsResp,
       deptGeoResp,
       communesResp,
       savedSnap,
@@ -76,6 +81,8 @@ async function bootstrap() {
       fetch('./data/zones_tracked.json'),
       fetch('./data/france_pulse.json'),
       fetch('./data/cacheur_profile.json'),
+      fetch('./data/community_graph.json').catch(() => null),
+      fetch('./data/rochelle_cistes_stats.json').catch(() => null),
       fetch('./data/departements.geojson'),
       fetch('./data/communes.json'),
       loadWorkbookSnapshot(),
@@ -95,6 +102,14 @@ async function bootstrap() {
     const trackedData = (await trackedResp.json()) as TrackedData;
     const pulseData = (await pulseResp.json()) as FrancePulseData;
     const cacheurData = (await cacheurResp.json()) as CacheurProfileData;
+    const communityGraph =
+      graphResp && graphResp.ok
+        ? ((await graphResp.json()) as CommunityGraphData)
+        : null;
+    const rochelleStats =
+      rStatsResp && rStatsResp.ok
+        ? ((await rStatsResp.json()) as RochelleCistesStatsData)
+        : null;
     const deptGeoJson = (await deptGeoResp.json()) as GeoJSON.FeatureCollection;
     const communesDb = (await communesResp.json()) as CommunesDb;
 
@@ -102,6 +117,8 @@ async function bootstrap() {
       trackedData,
       pulseData,
       cacheurData,
+      communityGraph,
+      rochelleStats,
       deptGeoJson,
       communesDb,
       savedSnap,
@@ -123,6 +140,8 @@ function startApp(
   trackedData: TrackedData,
   pulseData: FrancePulseData,
   cacheurData: CacheurProfileData,
+  communityGraph: CommunityGraphData | null,
+  rochelleStats: RochelleCistesStatsData | null,
   deptGeoJson: GeoJSON.FeatureCollection,
   communesDb: CommunesDb,
   initialSnap: UserWorkbookSnapshot | null,
@@ -472,6 +491,9 @@ function startApp(
             🎁 Mes Cistes Cachées
             <span class="badge badge-green">${fmtNum(cacheurData.totalHidden)}</span>
           </button>
+          <button class="nav-tab ${activeTab === 'network' ? 'active' : ''}" data-tab="network">
+            🕸️ Réseau Cisteurs
+          </button>
           <button class="nav-tab ${activeTab === 'france-pulse' ? 'active' : ''}" data-tab="france-pulse">
             🔥 France : Densité &amp; Pulse
           </button>
@@ -512,6 +534,8 @@ function startApp(
       trackedData,
       pulseData,
       cacheurData,
+      communityGraph,
+      rochelleStats,
       deptGeoJson,
       communesDb,
       snapshot,
@@ -535,6 +559,8 @@ function startApp(
       currentCleanup = renderPersonalMapView(viewContainer, ctx);
     } else if (activeTab === 'cacheur') {
       currentCleanup = renderCacheurView(viewContainer, ctx);
+    } else if (activeTab === 'network') {
+      currentCleanup = renderNetworkGraphView(viewContainer, ctx);
     } else if (activeTab === 'france-pulse') {
       currentCleanup = renderFrancePulseView(viewContainer, ctx);
     } else if (activeTab === 'retro') {
