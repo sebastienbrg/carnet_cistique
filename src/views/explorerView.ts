@@ -1,3 +1,5 @@
+import { formatIsoFr } from '../excelEngine';
+import type { EnrichedCiste, FoundCiste } from '../types';
 import {
   type AppContext,
   cisteNetUrl,
@@ -14,6 +16,13 @@ export interface ExplorerInitOpts {
   presetMode?: string;
 }
 
+const OUTSIDE_ZONE_LABEL = 'Hors zones suivies (Vacances / Autres dép.)';
+
+interface ExplorerItem extends EnrichedCiste {
+  isOutsideTrackedZones?: boolean;
+  myFind?: FoundCiste;
+}
+
 export function renderExplorerView(
   container: HTMLElement,
   ctx: AppContext,
@@ -26,13 +35,84 @@ export function renderExplorerView(
   let page = 0;
   const pageSize = 100;
 
-  const uniqueDepts = Array.from(
-    new Set(ctx.trackedData.zones.map((z) => z.dept))
-  ).sort();
+  function buildCombinedItems(): {
+    catalogItems: ExplorerItem[];
+    outsideFoundItems: ExplorerItem[];
+    totalUniqueFound: number;
+  } {
+    const findByNum = new Map<number, FoundCiste>();
+    if (ctx.snapshot) {
+      for (const fc of ctx.snapshot.foundCistes) {
+        if (!findByNum.has(fc.numero)) {
+          findByNum.set(fc.numero, fc);
+        }
+      }
+    }
 
-  function getFiltered() {
+    // Deduplicate tracked catalog by numero (prefer localized sheet over zz-non localisées)
+    const trackedDedup = new Map<number, ExplorerItem>();
+    for (const c of ctx.allCistes) {
+      const existing = trackedDedup.get(c.numero);
+      if (!existing || existing.sheetName === 'zz-non localisées') {
+        trackedDedup.set(c.numero, {
+          ...c,
+          isOutsideTrackedZones: false,
+          myFind: findByNum.get(c.numero),
+        });
+      }
+    }
+    const catalogItems = Array.from(trackedDedup.values());
+
+    // Add found cistes from her Excel that live outside the 35+3 tracked cartociste tabs!
+    const outsideFoundItems: ExplorerItem[] = [];
+    for (const [num, fc] of findByNum.entries()) {
+      if (!trackedDedup.has(num)) {
+        const stLower = (fc.statusNote || '').toLowerCase();
+        const inferredStatut = stLower.includes('disparu') ? 'D' : 'A';
+        outsideFoundItems.push({
+          numero: fc.numero,
+          nom: fc.nom,
+          localisation: fc.commune || fc.cartociste || '—',
+          cacheur: '—',
+          trouveeLe: fc.dateIso
+            ? fc.dateIso.split('-').reverse().join('-')
+            : '----------',
+          statut: inferredStatut,
+          zoneLabel: OUTSIDE_ZONE_LABEL,
+          sheetName: OUTSIDE_ZONE_LABEL,
+          customId: null,
+          colH: '',
+          dept: fc.dept || 'Autre',
+          idRegion: 0,
+          codeZone: 0,
+          isFound: true,
+          isOwnHidden: false,
+          isNewSinceImport: false,
+          isPrems: false,
+          isOutsideTrackedZones: true,
+          myFind: fc,
+        });
+      }
+    }
+
+    return {
+      catalogItems,
+      outsideFoundItems,
+      totalUniqueFound: findByNum.size,
+    };
+  }
+
+  function getFiltered(
+    catalogItems: ExplorerItem[],
+    outsideFoundItems: ExplorerItem[]
+  ): ExplorerItem[] {
     const q = searchQuery.trim().toLowerCase();
-    return ctx.allCistes
+    const pool =
+      mode === 'found' || mode === 'starred'
+        ? [...catalogItems, ...outsideFoundItems]
+        : catalogItems;
+
+    return pool
       .filter((c) => {
         if (mode === 'todo' && (c.isFound || c.isOwnHidden || c.statut !== 'A'))
           return false;
@@ -45,22 +125,46 @@ export function renderExplorerView(
         if (deptFilter !== 'ALL' && c.dept !== deptFilter) return false;
         if (zoneFilter !== 'ALL' && c.sheetName !== zoneFilter) return false;
         if (q) {
-          const hay = `${c.numero} ${c.nom} ${c.localisation} ${c.cacheur}`.toLowerCase();
+          const extraMy = c.myFind
+            ? `${c.myFind.commune} ${c.myFind.commentaire} ${c.myFind.dateIso} ${formatIsoFr(c.myFind.dateIso)}`
+            : '';
+          const hay =
+            `${c.numero} ${c.nom} ${c.localisation} ${c.cacheur} ${c.dept} ${extraMy}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
       })
-      .sort((a, b) => b.numero - a.numero);
+      .sort((a, b) => {
+        if (mode === 'found' && a.myFind && b.myFind) {
+          const da = a.myFind.dateIso || '';
+          const db = b.myFind.dateIso || '';
+          if (da !== db) return db.localeCompare(da);
+        }
+        return b.numero - a.numero;
+      });
   }
 
   function draw() {
-    const results = getFiltered();
+    const { catalogItems, outsideFoundItems, totalUniqueFound } =
+      buildCombinedItems();
+    const results = getFiltered(catalogItems, outsideFoundItems);
+
+    const activePoolForFilters =
+      mode === 'found'
+        ? [...catalogItems.filter((x) => x.isFound), ...outsideFoundItems]
+        : catalogItems;
+    const uniqueDepts = Array.from(
+      new Set(activePoolForFilters.map((x) => x.dept).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
+
     const totalPages = Math.max(1, Math.ceil(results.length / pageSize));
     if (page >= totalPages) page = totalPages - 1;
     const slice =
       mode === 'starred'
-        ? results // Always show entire outing basket for printing!
+        ? results
         : results.slice(page * pageSize, (page + 1) * pageSize);
+
+    const showMyFindCol = mode === 'found';
 
     container.innerHTML = `
       <div class="card no-print">
@@ -89,10 +193,10 @@ export function renderExplorerView(
           <button class="pill-btn ${mode === 'starred' ? 'active' : ''}" data-mode="starred">🧺 Mon Panier de sortie (${fmtNum(ctx.starred.size)})</button>
           ${
             ctx.snapshot
-              ? `<button class="pill-btn ${mode === 'found' ? 'active' : ''}" data-mode="found">✅ Déjà trouvées</button>`
+              ? `<button class="pill-btn ${mode === 'found' ? 'active' : ''}" data-mode="found">✅ Déjà trouvées (${fmtNum(totalUniqueFound)})</button>`
               : ''
           }
-          <button class="pill-btn ${mode === 'all' ? 'active' : ''}" data-mode="all">📚 Tout le catalogue (${fmtNum(ctx.allCistes.length)})</button>
+          <button class="pill-btn ${mode === 'all' ? 'active' : ''}" data-mode="all">📚 Tout le catalogue suivi (${fmtNum(catalogItems.length)})</button>
         </div>
 
         <div class="filter-bar" style="margin-bottom: 0;">
@@ -101,11 +205,15 @@ export function renderExplorerView(
             id="exp-search"
             class="input-control"
             style="flex: 1; min-width: 240px;"
-            placeholder="Rechercher par N°, nom, indice de localisation, commune, cacheur…"
+            placeholder="${
+              mode === 'found'
+                ? 'Rechercher par N°, nom, commune, commentaire personnel, année, cacheur…'
+                : 'Rechercher par N°, nom, indice de localisation, commune, cacheur…'
+            }"
             value="${esc(searchQuery)}"
           />
           <select id="exp-dept" class="input-control">
-            <option value="ALL">Tous départements</option>
+            <option value="ALL">Tous départements (${uniqueDepts.length})</option>
             ${uniqueDepts
               .map(
                 (d) =>
@@ -114,7 +222,14 @@ export function renderExplorerView(
               .join('')}
           </select>
           <select id="exp-zone" class="input-control">
-            <option value="ALL">Toutes les zones (35 + zz)</option>
+            <option value="ALL">Toutes les zones${mode === 'found' ? ' (+ Hors zones)' : ' (35 + zz)'}</option>
+            ${
+              mode === 'found' && outsideFoundItems.length > 0
+                ? `<option value="${esc(OUTSIDE_ZONE_LABEL)}" ${
+                    zoneFilter === OUTSIDE_ZONE_LABEL ? 'selected' : ''
+                  }>🌍 ${esc(OUTSIDE_ZONE_LABEL)} (${fmtNum(outsideFoundItems.length)})</option>`
+                : ''
+            }
             ${ctx.trackedData.zones
               .filter((z) => deptFilter === 'ALL' || z.dept === deptFilter)
               .map(
@@ -132,6 +247,11 @@ export function renderExplorerView(
         <div class="card-header">
           <div>
             <strong>${fmtNum(results.length)}</strong> ciste${results.length > 1 ? 's' : ''} correspondante${results.length > 1 ? 's' : ''}
+            ${
+              mode === 'found' && outsideFoundItems.length > 0 && zoneFilter === 'ALL' && deptFilter === 'ALL' && !searchQuery.trim()
+                ? ` <span style="font-size:13px; color:var(--text-muted);">(${fmtNum(totalUniqueFound - outsideFoundItems.length)} dans vos 35 zones + ${fmtNum(outsideFoundItems.length)} hors zones suivies)</span>`
+                : ''
+            }
             ${
               mode === 'starred'
                 ? ' — <em>Fiche de sortie prête à imprimer</em>'
@@ -159,9 +279,13 @@ export function renderExplorerView(
                 <th>N°</th>
                 <th>Nom de la ciste</th>
                 <th>Zone</th>
-                <th>Localisation</th>
+                <th>Localisation / Commune</th>
                 <th>Cacheur</th>
-                <th title="Date de la dernière visite enregistrée sur cistes.net (tous chercheurs confondus)">Dernier trouveur</th>
+                ${
+                  showMyFindCol
+                    ? '<th>Trouvée par nous &amp; Note</th>'
+                    : '<th title="Date de la dernière visite enregistrée sur cistes.net (tous chercheurs confondus)">Dernier trouveur</th>'
+                }
                 <th>Statut</th>
                 <th class="no-print">Mon carnet</th>
               </tr>
@@ -179,7 +303,7 @@ export function renderExplorerView(
                         );
                         const rowClass = isOwn
                           ? 'row-own-ciste'
-                          : c.isFound
+                          : c.isFound && mode !== 'found'
                           ? 'row-found-ciste'
                           : '';
                         return `
@@ -193,19 +317,41 @@ export function renderExplorerView(
                             <td>
                               ${esc(c.nom)}
                               ${isOwn ? '<span class="badge badge-amber" style="margin-left:4px;">🎁 Ma ciste</span>' : ''}
+                              ${c.isOutsideTrackedZones ? `<span class="badge badge-blue" style="margin-left:4px;">Hors zones (${esc(c.dept)})</span>` : ''}
                               ${c.isNewSinceImport ? '<span class="badge badge-amber" style="margin-left:4px;">Nouvelle</span>' : ''}
                               ${c.isPrems && !isOwn ? '<span class="badge badge-amber" style="margin-left:4px;">Prem\'s</span>' : ''}
-                              ${c.isFound ? '<span class="badge badge-green" style="margin-left:4px;">✔ Dans mon carnet</span>' : ''}
+                              ${c.isFound && mode !== 'found' ? '<span class="badge badge-green" style="margin-left:4px;">✔ Dans mon carnet</span>' : ''}
                             </td>
-                            <td>${esc(c.sheetName)}</td>
-                            <td>${esc(c.localisation)}</td>
+                            <td>${
+                              c.isOutsideTrackedZones
+                                ? `<span style="color:var(--text-muted); font-size:13px;">Hors zones (Dép. ${esc(c.dept)})</span>`
+                                : esc(c.sheetName)
+                            }</td>
+                            <td>${
+                              showMyFindCol && c.myFind?.commune
+                                ? `<strong>${esc(c.myFind.commune)}</strong>${
+                                    c.localisation && c.localisation !== c.myFind.commune && c.localisation !== '—'
+                                      ? ` <span style="color:var(--text-muted); font-size:12.5px;">(${esc(c.localisation)})</span>`
+                                      : ''
+                                  }`
+                                : esc(c.localisation)
+                            }</td>
                             <td>${isOwn ? `<strong>${esc(c.cacheur)}</strong>` : esc(c.cacheur)}</td>
-                            <td>${formatLastFinderHtml(c.trouveeLe)}</td>
+                            <td>${
+                              showMyFindCol && c.myFind
+                                ? `<div><strong>${esc(formatIsoFr(c.myFind.dateIso))}</strong></div>` +
+                                  (c.myFind.commentaire
+                                    ? `<div style="font-size:12.5px; color:var(--text-muted); max-width:240px;">💬 ${esc(c.myFind.commentaire)}</div>`
+                                    : '')
+                                : formatLastFinderHtml(c.trouveeLe)
+                            }</td>
                             <td>${statusBadgeHtml(c.statut)}</td>
                             <td class="no-print">
                               ${
                                 isOwn
                                   ? '<span style="font-size:12.5px; font-weight:600; color:#92400e;">🎁 Cachée par moi</span>'
+                                  : showMyFindCol && c.myFind
+                                  ? `<button class="btn btn-outline btn-sm" data-edit-myfind="${c.numero}">✏️ Modifier</button>`
                                   : ctx.snapshot && !c.isFound
                                   ? `<button class="btn btn-outline btn-sm" data-mark-found="${c.numero}" title="Je viens de la trouver : l'ajouter à mon carnet">➕ Noter trouvée</button>`
                                   : c.isFound
@@ -227,7 +373,11 @@ export function renderExplorerView(
     // Events
     container.querySelectorAll('[data-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        mode = (btn as HTMLElement).dataset.mode || 'todo';
+        const nextMode = (btn as HTMLElement).dataset.mode || 'todo';
+        if (nextMode !== 'found' && zoneFilter === OUTSIDE_ZONE_LABEL) {
+          zoneFilter = 'ALL';
+        }
+        mode = nextMode;
         page = 0;
         draw();
       });
@@ -249,7 +399,9 @@ export function renderExplorerView(
     const deptEl = container.querySelector('#exp-dept') as HTMLSelectElement | null;
     deptEl?.addEventListener('change', () => {
       deptFilter = deptEl.value;
-      zoneFilter = 'ALL';
+      if (zoneFilter !== OUTSIDE_ZONE_LABEL) {
+        zoneFilter = 'ALL';
+      }
       page = 0;
       draw();
     });
@@ -296,6 +448,15 @@ export function renderExplorerView(
           undefined,
           Number((btn as HTMLElement).dataset.markFound)
         );
+      });
+    });
+
+    container.querySelectorAll('[data-edit-myfind]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!ctx.snapshot) return;
+        const num = Number((btn as HTMLElement).dataset.editMyfind);
+        const fc = ctx.snapshot.foundCistes.find((x) => x.numero === num);
+        if (fc) ctx.openAddOrEditFindModal(fc);
       });
     });
   }
