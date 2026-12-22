@@ -4,6 +4,8 @@ import {
   cisteNetUrl,
   esc,
   fmtNum,
+  formatLastFinderHtml,
+  isOwnHiddenCiste,
   statusBadgeHtml,
 } from '../uiHelpers';
 
@@ -433,26 +435,36 @@ function renderFeedTable(
               <th>Zone</th>
               <th>Localisation</th>
               <th>Évolution du statut</th>
-              <th>Dernière trouvaille</th>
+              <th title="Date de la dernière visite sur cistes.net (tous joueurs confondus)">Dernier trouveur</th>
             </tr>
           </thead>
           <tbody>
             ${shown
-              .map(
-                ({ ciste, oldStatut, newStatut }) => `
-              <tr>
+              .map(({ ciste, oldStatut, newStatut }) => {
+                const isOwn = isOwnHiddenCiste(
+                  ciste.cacheur,
+                  ctx.cacheurData.pseudo
+                );
+                const rowClass = isOwn
+                  ? 'row-own-ciste'
+                  : ciste.isFound
+                  ? 'row-found-ciste'
+                  : '';
+                return `
+              <tr class="${rowClass}">
                 <td><a href="${cisteNetUrl(ciste.numero)}" target="_blank" rel="noopener"><strong>#${ciste.numero}</strong></a></td>
                 <td>
                   ${esc(ciste.nom)}
-                  ${ciste.isFound ? '<span class="badge badge-blue" style="margin-left:5px;">Déjà trouvée</span>' : ''}
+                  ${isOwn ? `<span class="badge badge-amber" style="margin-left:5px;">🎁 Ma ciste (${esc(ctx.cacheurData.pseudo)})</span>` : ''}
+                  ${ciste.isFound ? '<span class="badge badge-green" style="margin-left:5px;">✔ Dans mon carnet</span>' : ''}
                 </td>
                 <td>${esc(ciste.sheetName)}</td>
                 <td>${esc(ciste.localisation)}</td>
                 <td>${statusBadgeHtml(oldStatut)} → ${statusBadgeHtml(newStatut)}</td>
-                <td>${esc(ciste.trouveeLe)}</td>
+                <td>${formatLastFinderHtml(ciste.trouveeLe)}</td>
               </tr>
-            `
-              )
+            `;
+              })
               .join('')}
           </tbody>
         </table>
@@ -477,6 +489,10 @@ function renderFeedTable(
   }
 
   return `
+    <div style="display:flex; flex-wrap:wrap; gap:14px; font-size:12.5px; color:var(--text-muted); margin-bottom:8px;">
+      <span><span class="legend-swatch" style="background:#fef08a; border-color:#eab308;"></span> 🎁 Ciste cachée par <strong>${esc(ctx.cacheurData.pseudo)}</strong></span>
+      ${ctx.snapshot ? `<span><span class="legend-swatch" style="background:#d1fae5; border-color:#16a34a;"></span> ✔ Ciste déjà dans votre carnet</span>` : ''}
+    </div>
     <div class="table-wrap">
       <table class="data-table">
         <thead>
@@ -487,17 +503,23 @@ function renderFeedTable(
             <th>Zone</th>
             <th>Localisation</th>
             <th>Cacheur</th>
-            <th>Trouvée le</th>
+            <th title="Date de la dernière visite enregistrée sur cistes.net (tous chercheurs confondus)">Dernier trouveur</th>
             <th>Statut</th>
-            ${ctx.snapshot ? '<th>Action</th>' : ''}
+            ${ctx.snapshot ? '<th>Mon carnet</th>' : ''}
           </tr>
         </thead>
         <tbody>
           ${shown
             .map((c) => {
               const isStar = ctx.starred.has(c.numero);
+              const isOwn = isOwnHiddenCiste(c.cacheur, ctx.cacheurData.pseudo);
+              const rowClass = isOwn
+                ? 'row-own-ciste'
+                : c.isFound
+                ? 'row-found-ciste'
+                : '';
               return `
-                <tr>
+                <tr class="${rowClass}">
                   <td>
                     <button class="star-btn" data-star="${c.numero}" title="Ajouter / retirer du panier de sortie">
                       ${isStar ? '⭐' : '☆'}
@@ -510,21 +532,24 @@ function renderFeedTable(
                   </td>
                   <td>
                     ${esc(c.nom)}
-                    ${c.isFound ? '<span class="badge badge-blue" style="margin-left:5px;">Trouvée</span>' : ''}
-                    ${c.isPrems ? '<span class="badge badge-amber" style="margin-left:5px;">Prem\'s !</span>' : ''}
+                    ${isOwn ? '<span class="badge badge-amber" style="margin-left:5px;">🎁 Ma ciste</span>' : ''}
+                    ${c.isFound ? '<span class="badge badge-green" style="margin-left:5px;">✔ Dans mon carnet</span>' : ''}
+                    ${c.isPrems && !isOwn ? '<span class="badge badge-amber" style="margin-left:5px;">Prem\'s !</span>' : ''}
                   </td>
                   <td><span class="badge badge-green">${esc(c.sheetName)}</span></td>
                   <td>${esc(c.localisation)}</td>
-                  <td>${esc(c.cacheur)}</td>
-                  <td>${esc(c.trouveeLe)}</td>
+                  <td>${isOwn ? `<strong>${esc(c.cacheur)}</strong>` : esc(c.cacheur)}</td>
+                  <td>${formatLastFinderHtml(c.trouveeLe)}</td>
                   <td>${statusBadgeHtml(c.statut)}</td>
                   ${
                     ctx.snapshot
                       ? `<td>
                           ${
-                            !c.isFound
-                              ? `<button class="btn btn-outline btn-sm" data-mark-found="${c.numero}">✅ Trouvée</button>`
-                              : '—'
+                            isOwn
+                              ? '<span style="font-size:12.5px; font-weight:600; color:#92400e;">🎁 Cachée par moi</span>'
+                              : c.isFound
+                              ? '<span style="font-size:12.5px; font-weight:600; color:var(--primary);">✔ Déjà trouvée</span>'
+                              : `<button class="btn btn-outline btn-sm" data-mark-found="${c.numero}" title="Je viens de la trouver : l'ajouter à mon carnet">➕ Noter trouvée</button>`
                           }
                         </td>`
                       : ''

@@ -3,6 +3,8 @@ import {
   cisteNetUrl,
   esc,
   fmtNum,
+  formatLastFinderHtml,
+  isOwnHiddenCiste,
   statusBadgeHtml,
 } from '../uiHelpers';
 
@@ -157,9 +159,9 @@ export function renderExplorerView(
                 <th>Zone</th>
                 <th>Localisation</th>
                 <th>Cacheur</th>
-                <th>Trouvée le</th>
+                <th title="Date de la dernière visite enregistrée sur cistes.net (tous chercheurs confondus)">Dernier trouveur</th>
                 <th>Statut</th>
-                <th class="no-print">Action</th>
+                <th class="no-print">Mon carnet</th>
               </tr>
             </thead>
             <tbody>
@@ -169,8 +171,17 @@ export function renderExplorerView(
                   : slice
                       .map((c) => {
                         const isStar = ctx.starred.has(c.numero);
+                        const isOwn = isOwnHiddenCiste(
+                          c.cacheur,
+                          ctx.cacheurData.pseudo
+                        );
+                        const rowClass = isOwn
+                          ? 'row-own-ciste'
+                          : c.isFound
+                          ? 'row-found-ciste'
+                          : '';
                         return `
-                          <tr>
+                          <tr class="${rowClass}">
                             <td class="no-print">
                               <button class="star-btn" data-star="${c.numero}" title="Panier de sortie">${isStar ? '⭐' : '☆'}</button>
                             </td>
@@ -179,19 +190,24 @@ export function renderExplorerView(
                             </td>
                             <td>
                               ${esc(c.nom)}
+                              ${isOwn ? '<span class="badge badge-amber" style="margin-left:4px;">🎁 Ma ciste</span>' : ''}
                               ${c.isNewSinceImport ? '<span class="badge badge-amber" style="margin-left:4px;">Nouvelle</span>' : ''}
-                              ${c.isPrems ? '<span class="badge badge-amber" style="margin-left:4px;">Prem\'s</span>' : ''}
-                              ${c.isFound ? '<span class="badge badge-blue" style="margin-left:4px;">Trouvée</span>' : ''}
+                              ${c.isPrems && !isOwn ? '<span class="badge badge-amber" style="margin-left:4px;">Prem\'s</span>' : ''}
+                              ${c.isFound ? '<span class="badge badge-green" style="margin-left:4px;">✔ Dans mon carnet</span>' : ''}
                             </td>
                             <td>${esc(c.sheetName)}</td>
                             <td>${esc(c.localisation)}</td>
-                            <td>${esc(c.cacheur)}</td>
-                            <td>${esc(c.trouveeLe)}</td>
+                            <td>${isOwn ? `<strong>${esc(c.cacheur)}</strong>` : esc(c.cacheur)}</td>
+                            <td>${formatLastFinderHtml(c.trouveeLe)}</td>
                             <td>${statusBadgeHtml(c.statut)}</td>
                             <td class="no-print">
                               ${
-                                ctx.snapshot && !c.isFound
-                                  ? `<button class="btn btn-outline btn-sm" data-mark-found="${c.numero}">✅ Trouvée</button>`
+                                isOwn
+                                  ? '<span style="font-size:12.5px; font-weight:600; color:#92400e;">🎁 Cachée par moi</span>'
+                                  : ctx.snapshot && !c.isFound
+                                  ? `<button class="btn btn-outline btn-sm" data-mark-found="${c.numero}" title="Je viens de la trouver : l'ajouter à mon carnet">➕ Noter trouvée</button>`
+                                  : c.isFound
+                                  ? '<span style="font-size:12.5px; font-weight:600; color:var(--primary);">✔ Déjà trouvée</span>'
                                   : `<a class="btn btn-outline btn-sm" href="${cisteNetUrl(c.numero)}" target="_blank" rel="noopener">Énigme ↗</a>`
                               }
                             </td>

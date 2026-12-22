@@ -5,6 +5,8 @@ import {
   cisteNetUrl,
   esc,
   fmtNum,
+  formatLastFinderHtml,
+  isOwnHiddenCiste,
 } from '../uiHelpers';
 
 export function renderPersonalMapView(
@@ -50,9 +52,9 @@ export function renderPersonalMapView(
               : ''
           }
         </div>
-        <div style="display:flex; gap:8px;">
-          <button class="btn btn-outline btn-sm" id="btn-fit-alps">🏔️ Vue Alpes / Rhône-Alpes</button>
-          <button class="btn btn-outline btn-sm" id="btn-fit-france">🇫🇷 Vue France entière</button>
+        <div class="pill-group" title="Cadrage de la carte">
+          <button class="pill-btn active" id="btn-fit-alps">🏔️ Vue Alpes / Rhône-Alpes</button>
+          <button class="pill-btn" id="btn-fit-france">🇫🇷 Vue France entière</button>
         </div>
       </div>
     </div>
@@ -197,6 +199,8 @@ export function renderPersonalMapView(
           selectedZoneSheet = z.sheetName;
           const sel = container.querySelector('#side-zone-select') as HTMLSelectElement | null;
           if (sel) sel.value = selectedZoneSheet;
+          setCameraActive('none');
+          isProgrammaticMove = true;
           map.flyTo([z.lat, z.lon], Math.max(map.getZoom(), 10), {
             duration: 0.45,
           });
@@ -270,19 +274,27 @@ export function renderPersonalMapView(
     listEl.innerHTML = shown
       .map((c) => {
         const isStar = ctx.starred.has(c.numero);
+        const isOwn = isOwnHiddenCiste(c.cacheur, ctx.cacheurData.pseudo);
         return `
-          <div class="ciste-mini-card">
+          <div class="ciste-mini-card" style="${
+            isOwn
+              ? 'background:#fef9c3; border-color:#eab308;'
+              : c.isFound
+              ? 'background:#ecfdf5; border-color:#86efac;'
+              : ''
+          }">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
               <div>
                 <a href="${cisteNetUrl(c.numero)}" target="_blank" rel="noopener"><strong>#${c.numero}</strong></a>
                 — <strong>${esc(c.nom)}</strong>
+                ${isOwn ? '<span class="badge badge-amber" style="margin-left:4px;">🎁 Ma ciste</span>' : ''}
                 ${c.isNewSinceImport ? '<span class="badge badge-amber" style="margin-left:4px;">Nouvelle</span>' : ''}
-                ${c.isPrems ? '<span class="badge badge-amber" style="margin-left:4px;">Prem\'s</span>' : ''}
+                ${c.isPrems && !isOwn ? '<span class="badge badge-amber" style="margin-left:4px;">Prem\'s</span>' : ''}
               </div>
               <button class="star-btn" data-star="${c.numero}" title="Panier de sortie">${isStar ? '⭐' : '☆'}</button>
             </div>
             <div style="font-size:12.5px; color:var(--text-muted); margin-top:3px;">
-              📍 ${esc(c.localisation)} • 👤 ${esc(c.cacheur)} • 🕒 ${esc(c.trouveeLe)}
+              📍 ${esc(c.localisation)} • 👤 ${esc(c.cacheur)} • Dernier trouveur : ${formatLastFinderHtml(c.trouveeLe)}
             </div>
           </div>
         `;
@@ -320,10 +332,35 @@ export function renderPersonalMapView(
     }
   );
 
-  container.querySelector('#btn-fit-alps')?.addEventListener('click', () => {
-    map.flyTo([45.4, 5.85], 9, { duration: 0.45 });
+  const btnAlps = container.querySelector('#btn-fit-alps') as HTMLElement | null;
+  const btnFrance = container.querySelector('#btn-fit-france') as HTMLElement | null;
+  let isProgrammaticMove = false;
+
+  function setCameraActive(which: 'alps' | 'france' | 'none') {
+    btnAlps?.classList.toggle('active', which === 'alps');
+    btnFrance?.classList.toggle('active', which === 'france');
+  }
+
+  map.on('moveend', () => {
+    isProgrammaticMove = false;
   });
-  container.querySelector('#btn-fit-france')?.addEventListener('click', () => {
+  map.on('dragstart', () => {
+    setCameraActive('none');
+  });
+  map.on('zoomstart', () => {
+    if (!isProgrammaticMove) {
+      setCameraActive('none');
+    }
+  });
+
+  btnAlps?.addEventListener('click', () => {
+    setCameraActive('alps');
+    isProgrammaticMove = true;
+    map.flyTo([45.36, 5.85], 9, { duration: 0.45 });
+  });
+  btnFrance?.addEventListener('click', () => {
+    setCameraActive('france');
+    isProgrammaticMove = true;
     map.flyTo([46.6, 2.4], 6, { duration: 0.45 });
   });
 
@@ -334,6 +371,8 @@ export function renderPersonalMapView(
       (x) => x.sheetName === selectedZoneSheet
     );
     if (z && !z.isUnlocalized) {
+      setCameraActive('none');
+      isProgrammaticMove = true;
       map.flyTo([z.lat, z.lon], 10, { duration: 0.45 });
     }
     renderMapLayers();

@@ -363,6 +363,27 @@ table.data-table tr:hover td {
   background: #faf8f2;
 }
 
+/* Highlight rows for her own hidden cistes (rochelle) & already-found cistes */
+table.data-table tr.row-own-ciste td {
+  background: #fef9c3;
+}
+table.data-table tr.row-own-ciste:hover td {
+  background: #fef08a;
+}
+table.data-table tr.row-own-ciste td:first-child {
+  box-shadow: inset 4px 0 0 #eab308;
+}
+
+table.data-table tr.row-found-ciste td {
+  background: #ecfdf5;
+}
+table.data-table tr.row-found-ciste:hover td {
+  background: #d1fae5;
+}
+table.data-table tr.row-found-ciste td:first-child {
+  box-shadow: inset 4px 0 0 #16a34a;
+}
+
 .star-btn {
   background: none;
   border: none;
@@ -547,17 +568,17 @@ table.data-table tr:hover td {
   display: flex;
   align-items: flex-end;
   gap: 8px;
-  height: 190px;
-  padding: 20px 8px 6px;
+  min-height: 175px;
+  padding: 14px 8px 6px;
   border-bottom: 1px solid var(--border);
 }
 
 .bar-col {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  height: 100%;
   justify-content: flex-end;
   cursor: pointer;
 }
@@ -565,6 +586,7 @@ table.data-table tr:hover td {
 .bar-fill {
   width: 100%;
   max-width: 44px;
+  flex-shrink: 0;
   background: var(--primary);
   border-radius: 6px 6px 0 0;
   transition: height 0.25s, background-color 0.15s;
@@ -576,6 +598,7 @@ table.data-table tr:hover td {
 }
 
 .bar-val {
+  flex-shrink: 0;
   font-size: 11.5px;
   font-weight: 700;
   margin-bottom: 4px;
@@ -583,6 +606,7 @@ table.data-table tr:hover td {
 }
 
 .bar-lbl {
+  flex-shrink: 0;
   font-size: 12px;
   color: var(--text-muted);
   margin-top: 6px;

@@ -72,3 +72,19 @@ export function statusBadgeHtml(st: CisteStatus): string {
   }
   return `<span class="badge badge-red" title="Disparue">Disparue</span>`;
 }
+
+export function formatLastFinderHtml(trouveeLe: string): string {
+  const clean = (trouveeLe || '').trim();
+  if (!clean || /^-+$/.test(clean)) {
+    return `<span style="color:var(--text-muted); font-style:italic;">Jamais trouvée</span>`;
+  }
+  return esc(clean);
+}
+
+export function isOwnHiddenCiste(cacheur: string, ownPseudo: string): boolean {
+  return (
+    Boolean(cacheur) &&
+    Boolean(ownPseudo) &&
+    cacheur.trim().toLowerCase() === ownPseudo.trim().toLowerCase()
+  );
+}

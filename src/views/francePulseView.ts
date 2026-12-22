@@ -147,9 +147,11 @@ export function renderFrancePulseView(
             ▶ Lancer (2002→)
           </button>
           <select id="sel-speed" class="input-control" style="padding:6px 9px;" title="Vitesse de lecture">
-            <option value="420">Vitesse 1×</option>
-            <option value="220" selected>Vitesse 2×</option>
-            <option value="100">Vitesse 4×</option>
+            <option value="750">Vitesse 0,5× (Lent)</option>
+            <option value="420">Vitesse 1× (Normal)</option>
+            <option value="220" selected>Vitesse 2× (Rapide)</option>
+            <option value="110">Vitesse 4× (Très rapide)</option>
+            <option value="55">Vitesse 8× (Éclair)</option>
           </select>
           <input
             type="range"
@@ -208,9 +210,9 @@ export function renderFrancePulseView(
     renderer: canvasRenderer,
   }).setView([46.55, 2.45], 6);
 
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    maxZoom: 16,
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap',
+    maxZoom: 18,
   }).addTo(map);
 
   // Build department polygons once and keep references for 60 FPS style updates

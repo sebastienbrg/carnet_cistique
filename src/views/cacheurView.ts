@@ -5,6 +5,7 @@ import {
   cisteNetUrl,
   esc,
   fmtNum,
+  formatLastFinderHtml,
   statusBadgeHtml,
 } from '../uiHelpers';
 
@@ -440,10 +441,10 @@ export function renderCacheurView(
         <div class="card" style="margin-bottom:0;">
           <div class="card-header">
             <h3 class="card-title">🗺️ Carte des ${fmtNum(filtered.length)} cistes affichées</h3>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button class="btn btn-outline btn-sm" id="cam-isere">🏔️ Isère / Savoie</button>
-              <button class="btn btn-outline btn-sm" id="cam-idr">🌊 Île de Ré (17)</button>
-              <button class="btn btn-outline btn-sm" id="cam-all">🇫🇷 Tout voir</button>
+            <div class="pill-group">
+              <button class="pill-btn active" id="cam-isere">🏔️ Isère / Savoie</button>
+              <button class="pill-btn" id="cam-idr">🌊 Île de Ré (17)</button>
+              <button class="pill-btn" id="cam-all">🇫🇷 Tout voir</button>
             </div>
           </div>
           <div id="cacheur-leaflet-map" class="map-box" style="height: 460px;"></div>
@@ -462,15 +463,18 @@ export function renderCacheurView(
               <h3 class="card-title">📅 Cistes posées par année</h3>
               <span style="font-size:12px; color:var(--text-muted);">Cliquez une année</span>
             </div>
-            <div class="bar-chart" style="height:165px;">
+            <div class="bar-chart">
               ${createdYears
                 .map((y) => {
                   const cnt = byCreatedYear.get(y) || 0;
-                  const h = Math.max(4, Math.round((cnt / maxCreatedYearVal) * 100));
+                  const hPx = Math.max(
+                    4,
+                    Math.round((cnt / maxCreatedYearVal) * 112)
+                  );
                   return `
                     <div class="bar-col ${filterYear === y ? 'selected' : ''}" data-pick-year="${y}" title="${y} : ${cnt} cistes posées">
                       <div class="bar-val">${cnt}</div>
-                      <div class="bar-fill" style="height:${h}%;"></div>
+                      <div class="bar-fill" style="height:${hPx}px;"></div>
                       <div class="bar-lbl">${String(y).slice(2)}'</div>
                     </div>
                   `;
@@ -484,15 +488,18 @@ export function renderCacheurView(
               <h3 class="card-title">🕒 Fraîcheur des visites (parc actif)</h3>
               <span style="font-size:12px; color:var(--text-muted);">Cliquez une tranche</span>
             </div>
-            <div class="bar-chart" style="height:165px;">
+            <div class="bar-chart">
               ${recencyBars
                 .map((b) => {
-                  const h = Math.max(4, Math.round((b.count / maxRecencyVal) * 100));
+                  const hPx = Math.max(
+                    4,
+                    Math.round((b.count / maxRecencyVal) * 112)
+                  );
                   const isSel = filterBucket === b.id;
                   return `
                     <div class="bar-col ${isSel ? 'selected' : ''}" data-pick-bucket="${b.id}" title="${esc(b.label)} : ${b.count}">
                       <div class="bar-val">${b.count}</div>
-                      <div class="bar-fill" style="height:${h}%; background:${isSel ? '#d97706' : b.color};"></div>
+                      <div class="bar-fill" style="height:${hPx}px; background:${isSel ? '#d97706' : b.color};"></div>
                       <div class="bar-lbl">${esc(b.short)}</div>
                     </div>
                   `;
@@ -595,7 +602,7 @@ export function renderCacheurView(
                 <th>Dép. &amp; Zone</th>
                 <th>Localisation</th>
                 <th>Posée vers</th>
-                <th>Dernière visite (trouvée le)</th>
+                <th title="Date de la dernière visite enregistrée sur cistes.net">Dernier trouveur</th>
                 <th>Statut</th>
               </tr>
             </thead>
@@ -628,7 +635,7 @@ export function renderCacheurView(
                             <td>${esc(c.localisation)}</td>
                             <td>${esc(c.createdQuarter)}</td>
                             <td>
-                              <strong>${esc(c.trouveeLe)}</strong>
+                              <strong>${formatLastFinderHtml(c.trouveeLe)}</strong>
                               ${recencyTag}
                             </td>
                             <td>${statusBadgeHtml(c.statut)}</td>
@@ -684,21 +691,48 @@ export function renderCacheurView(
       markersGroup.addLayer(cm);
     }
 
+    const btnCamIsere = container.querySelector('#cam-isere') as HTMLElement | null;
+    const btnCamIdr = container.querySelector('#cam-idr') as HTMLElement | null;
+    const btnCamAll = container.querySelector('#cam-all') as HTMLElement | null;
+    let isProgMove = false;
+
+    function setCamActive(which: 'isere' | 'idr' | 'all' | 'none') {
+      btnCamIsere?.classList.toggle('active', which === 'isere');
+      btnCamIdr?.classList.toggle('active', which === 'idr');
+      btnCamAll?.classList.toggle('active', which === 'all');
+    }
+
+    map.on('moveend', () => {
+      isProgMove = false;
+    });
+    map.on('dragstart', () => setCamActive('none'));
+    map.on('zoomstart', () => {
+      if (!isProgMove) setCamActive('none');
+    });
+
     setTimeout(() => {
       map.invalidateSize();
       if (pts.length > 0 && hasCustomChip) {
+        setCamActive('all');
+        isProgMove = true;
         const b = L.latLngBounds(pts);
         if (b.isValid()) map.fitBounds(b.pad(0.15), { maxZoom: 12 });
       }
     }, 60);
 
-    container.querySelector('#cam-isere')?.addEventListener('click', () => {
+    btnCamIsere?.addEventListener('click', () => {
+      setCamActive('isere');
+      isProgMove = true;
       map.flyTo([45.28, 5.78], 9, { duration: 0.45 });
     });
-    container.querySelector('#cam-idr')?.addEventListener('click', () => {
+    btnCamIdr?.addEventListener('click', () => {
+      setCamActive('idr');
+      isProgMove = true;
       map.flyTo([46.2, -1.42], 11, { duration: 0.45 });
     });
-    container.querySelector('#cam-all')?.addEventListener('click', () => {
+    btnCamAll?.addEventListener('click', () => {
+      setCamActive('all');
+      isProgMove = true;
       if (pts.length > 0) {
         map.fitBounds(L.latLngBounds(pts).pad(0.1), { maxZoom: 11 });
       } else {

@@ -232,6 +232,14 @@ export function renderRetrospectiveView(
         </div>
         <div style="display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:12px;">
           <button class="btn btn-primary" id="btn-replay-play">▶ Rejouer l'aventure</button>
+          <select id="replay-speed" class="input-control" style="padding:6px 10px;" title="Vitesse de lecture de l'animation">
+            <option value="0.25">Vitesse 0,25× (Très lent — détaillé)</option>
+            <option value="0.5">Vitesse 0,5× (Lent)</option>
+            <option value="1" selected>Vitesse 1× (Normal)</option>
+            <option value="2">Vitesse 2× (Rapide)</option>
+            <option value="4">Vitesse 4× (Très rapide)</option>
+            <option value="8">Vitesse 8× (Éclair)</option>
+          </select>
           <input type="range" id="replay-slider" class="scrubber-slider" min="1" max="100" value="100" />
         </div>
         <div id="retro-replay-map" class="map-box" style="height: 440px;"></div>
@@ -248,11 +256,11 @@ export function renderRetrospectiveView(
             ${sortedYearsAsc
               .map((y) => {
                 const v = byYearCount.get(y) || 0;
-                const hPct = Math.max(4, Math.round((v / maxYearVal) * 100));
+                const hPx = Math.max(4, Math.round((v / maxYearVal) * 124));
                 return `
                   <div class="bar-col ${selectedYear === y ? 'selected' : ''}" data-yr="${y}" title="${y} : ${fmtNum(v)} cistes trouvées">
                     <div class="bar-val">${fmtNum(v)}</div>
-                    <div class="bar-fill" style="height:${hPct}%;"></div>
+                    <div class="bar-fill" style="height:${hPx}px;"></div>
                     <div class="bar-lbl">${y.slice(2)}'</div>
                   </div>
                 `;
@@ -268,11 +276,11 @@ export function renderRetrospectiveView(
           <div class="bar-chart">
             ${byMonth
               .map((v, idx) => {
-                const hPct = Math.max(3, Math.round((v / maxMonthVal) * 100));
+                const hPx = Math.max(3, Math.round((v / maxMonthVal) * 124));
                 return `
                   <div class="bar-col" style="cursor:default;" title="${MONTH_NAMES_SHORT[idx]} : ${fmtNum(v)} cistes">
                     <div class="bar-val">${v > 0 ? fmtNum(v) : ''}</div>
-                    <div class="bar-fill" style="height:${hPct}%; background:#2e7d5b;"></div>
+                    <div class="bar-fill" style="height:${hPx}px; background:#2e7d5b;"></div>
                     <div class="bar-lbl">${MONTH_NAMES_SHORT[idx]}</div>
                   </div>
                 `;
@@ -472,6 +480,7 @@ export function renderRetrospectiveView(
     const layerGroup = L.layerGroup().addTo(map);
     const slider = container.querySelector('#replay-slider') as HTMLInputElement;
     const playBtn = container.querySelector('#btn-replay-play') as HTMLButtonElement;
+    const speedSel = container.querySelector('#replay-speed') as HTMLSelectElement;
     const readout = container.querySelector('#replay-readout') as HTMLElement;
 
     const totalPts = Math.max(1, periodGeo.length);
@@ -480,6 +489,7 @@ export function renderRetrospectiveView(
 
     let currentCount = totalPts;
     let replayTimer: number | null = null;
+    let speedMultiplier = 1;
 
     function renderReplayStep() {
       layerGroup.clearLayers();
@@ -517,6 +527,27 @@ export function renderRetrospectiveView(
       playBtn.textContent = '▶ Rejouer l\'aventure';
     }
 
+    function startReplayLoop() {
+      if (replayTimer !== null) {
+        window.clearInterval(replayTimer);
+        replayTimer = null;
+      }
+      playBtn.textContent = '⏸ Pause';
+      // Base 1x duration ~ 14 seconds (~165 ticks at 85ms), scaled by speedMultiplier
+      const baseTicks = 165 / speedMultiplier;
+      const step = Math.max(1, Math.round(periodGeo.length / baseTicks));
+      const intervalMs = speedMultiplier < 1 ? Math.round(85 / Math.max(0.5, speedMultiplier)) : 80;
+
+      replayTimer = window.setInterval(() => {
+        if (currentCount < periodGeo.length) {
+          currentCount = Math.min(periodGeo.length, currentCount + step);
+          renderReplayStep();
+        } else {
+          stopReplay();
+        }
+      }, intervalMs);
+    }
+
     playBtn.addEventListener('click', () => {
       if (replayTimer !== null) {
         stopReplay();
@@ -525,16 +556,14 @@ export function renderRetrospectiveView(
       if (currentCount >= periodGeo.length) {
         currentCount = 1;
       }
-      playBtn.textContent = '⏸ Pause';
-      const step = Math.max(1, Math.ceil(periodGeo.length / 110));
-      replayTimer = window.setInterval(() => {
-        if (currentCount < periodGeo.length) {
-          currentCount = Math.min(periodGeo.length, currentCount + step);
-          renderReplayStep();
-        } else {
-          stopReplay();
-        }
-      }, 85);
+      startReplayLoop();
+    });
+
+    speedSel.addEventListener('change', () => {
+      speedMultiplier = Number(speedSel.value) || 1;
+      if (replayTimer !== null) {
+        startReplayLoop();
+      }
     });
 
     slider.addEventListener('input', () => {
