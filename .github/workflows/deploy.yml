@@ -4,8 +4,8 @@ on:
   push:
     branches: ["main", "master"]
   schedule:
-    # Automatically refresh cartocistes data once a week (every Monday at 04:15 UTC)
-    - cron: "15 4 * * 1"
+    # Automatically refresh cartocistes data twice a month (1st and 15th at 04:15 UTC)
+    - cron: "15 4 1,15 * *"
   workflow_dispatch:
 
 permissions:

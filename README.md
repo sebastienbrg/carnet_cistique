@@ -38,7 +38,7 @@ npm run dev
 2. Dans GitHub, ouvrez **Settings → Pages** et choisissez **Source : GitHub Actions**.
 3. Le workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) :
    - S'exécute automatiquement à chaque `git push`,
-   - Rafraîchit automatiquement les Cartocistes **une fois par semaine (chaque lundi à 04h15 UTC)**,
+   - Rafraîchit automatiquement les Cartocistes **deux fois par mois (le 1er et le 15 à 04h15 UTC)**,
    - Peut aussi être lancé manuellement en 1 clic via l'onglet **Actions → Sync Cartocistes & Deploy to GitHub Pages → Run workflow**.
 
 ---
