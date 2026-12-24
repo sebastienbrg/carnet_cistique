@@ -6,6 +6,7 @@ import {
   esc,
   fmtNum,
   formatLastFinderHtml,
+  makeTablesSortable,
   statusBadgeHtml,
 } from '../uiHelpers';
 
@@ -747,7 +748,7 @@ export function renderCacheurView(
                             <td><span class="badge badge-green">${esc(c.dept)}</span> ${esc(c.zoneName)}</td>
                             <td>${esc(c.localisation)}</td>
                             <td style="white-space:nowrap;">${esc(c.exactHiddenDate)}</td>
-                            <td title="${esc(pendingTip)}">
+                            <td title="${esc(pendingTip)}" data-sort-val="${c.findersCount}">
                               <strong>${c.findersCount}</strong> / ${c.interestedCount}
                               ${
                                 c.solvePct !== null
@@ -756,7 +757,7 @@ export function renderCacheurView(
                               }
                             </td>
                             <td style="font-size:12.5px;">${c.premsWinner ? esc(c.premsWinner) : '—'}</td>
-                            <td>
+                            <td data-sort-val="${esc(c.trouveeLe || '')}">
                               <strong>${formatLastFinderHtml(c.trouveeLe)}</strong>
                               ${recencyTag}
                             </td>
@@ -773,6 +774,7 @@ export function renderCacheurView(
     `;
 
     // Initialize Map
+    makeTablesSortable(container);
     const mapBox = container.querySelector('#cacheur-leaflet-map') as HTMLElement;
     const canvasRenderer = L.canvas({ padding: 0.4 });
     const map = L.map(mapBox, {

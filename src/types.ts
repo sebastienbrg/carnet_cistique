@@ -108,12 +108,15 @@ export interface EnrichedCiste {
   isFound: boolean;
   isOwnHidden: boolean;
   isNewSinceImport: boolean;
+  isForgottenSinceImport: boolean;
   isPrems: boolean;
   prevStatut?: string;
 }
 
 export interface DiffReport {
   newCistes: EnrichedCiste[];
+  forgottenCistes: EnrichedCiste[];
+  baselineMaxNumero: number;
   statusChanges: { ciste: EnrichedCiste; oldStatut: string; newStatut: string }[];
   premsOpportunities: EnrichedCiste[];
   resolvedNaCount: number;

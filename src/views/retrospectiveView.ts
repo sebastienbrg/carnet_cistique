@@ -5,6 +5,7 @@ import {
   cisteNetUrl,
   esc,
   fmtNum,
+  makeTablesSortable,
 } from '../uiHelpers';
 import type { FoundCiste } from '../types';
 
@@ -318,7 +319,7 @@ export function renderRetrospectiveView(
                         <tr>
                           <td><strong>${idx + 1}.</strong> ${esc(name)}</td>
                           <td><span class="badge badge-green">${fmtNum(cnt)}</span></td>
-                          <td>
+                          <td data-sort-val="${rem}">
                             ${
                               rem > 0
                                 ? `<button class="btn btn-outline btn-sm" data-goto-cacheur="${esc(name)}">🎯 Voir ses ${fmtNum(rem)} actives →</button>`
@@ -391,7 +392,7 @@ export function renderRetrospectiveView(
                     const fc = periodFinds[m - 1];
                     return `
                       <tr>
-                        <td><span class="badge badge-amber">${m === 1 ? '1ère' : `${fmtNum(m)}e`}</span></td>
+                        <td data-sort-val="${m}"><span class="badge badge-amber">${m === 1 ? '1ère' : `${fmtNum(m)}e`}</span></td>
                         <td><a href="${cisteNetUrl(fc.numero)}" target="_blank" rel="noopener"><strong>#${fc.numero}</strong></a> — ${esc(fc.nom)}</td>
                         <td>${esc(formatIsoFr(fc.dateIso))}</td>
                         <td>${esc(fc.commune || fc.dept || '—')}</td>
@@ -437,6 +438,7 @@ export function renderRetrospectiveView(
     `;
 
     // Wire year pills & chart bars
+    makeTablesSortable(container);
     container.querySelectorAll('[data-yr]').forEach((el) => {
       el.addEventListener('click', () => {
         const y = (el as HTMLElement).dataset.yr || 'ALL';

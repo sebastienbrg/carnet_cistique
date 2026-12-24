@@ -4,6 +4,7 @@ import './styles.css';
 import {
   buildEnrichedCatalog,
   formatIsoFr,
+  formatNextVersions,
   generateUpdatedWorkbookBytes,
   isoToExcelSerial,
   parseUserExcel,
@@ -33,6 +34,8 @@ import {
   esc,
   fmtNum,
   type NavTabId,
+  renderExportDropdownHtml,
+  wireExportDropdown,
 } from './uiHelpers';
 import { renderCacheurView } from './views/cacheurView';
 import {
@@ -151,6 +154,7 @@ function startApp(
   let activeTab: NavTabId = 'home';
   let pendingNavOpts: ExplorerInitOpts | undefined;
   let currentCleanup: (() => void) | null = null;
+  let cleanupHeaderExport: (() => void) | null = null;
 
   const zonesByCustomId = new Map<string, TrackedZone>();
   for (const z of trackedData.zones) {
@@ -163,6 +167,8 @@ function startApp(
   let byNumero = new Map<number, EnrichedCiste>();
   let diff: DiffReport = {
     newCistes: [],
+    forgottenCistes: [],
+    baselineMaxNumero: 0,
     statusChanges: [],
     premsOpportunities: [],
     resolvedNaCount: 0,
@@ -206,7 +212,7 @@ function startApp(
     }
   }
 
-  function onExportExcel() {
+  function onExportExcel(incrementType: 'minor' | 'major' = 'minor') {
     if (!snapshot) {
       alert('Veuillez d\'abord charger votre fichier Excel.');
       return;
@@ -214,7 +220,8 @@ function startApp(
     try {
       const { bytes, suggestedFileName } = generateUpdatedWorkbookBytes(
         snapshot,
-        trackedData
+        trackedData,
+        incrementType
       );
       const blob = new Blob([bytes as unknown as BlobPart], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -433,9 +440,13 @@ function startApp(
       currentCleanup();
       currentCleanup = null;
     }
+    if (cleanupHeaderExport) {
+      cleanupHeaderExport();
+      cleanupHeaderExport = null;
+    }
 
     const syncFr = formatIsoFr(trackedData.syncedAt.slice(0, 10));
-    const nextVer = snapshot ? snapshot.versionNum + 1 : 28;
+    const nextVersions = formatNextVersions(snapshot ? snapshot.versionNum : 27);
 
     appRoot.innerHTML = `
       <header class="app-header">
@@ -464,9 +475,7 @@ function startApp(
               <button class="btn btn-white btn-sm" id="hdr-add-find">
                 ➕ Trouvaille
               </button>
-              <button class="btn btn-gold btn-sm" id="hdr-export-xls">
-                💾 Exporter Excel (v${nextVer})
-              </button>
+              ${renderExportDropdownHtml('hdr-export', '💾 Exporter Excel', nextVersions, 'btn btn-gold btn-sm')}
             `
                 : ''
             }
@@ -480,7 +489,7 @@ function startApp(
             🏠 Mon Classeur &amp; Nouveautés
             ${
               snapshot && diff.newCistes.length > 0
-                ? `<span class="badge badge-amber">+${fmtNum(diff.newCistes.length)}</span>`
+                ? `<span class="badge badge-amber" title="${fmtNum(diff.newCistes.length)} nouvelles cistes (N° > #${fmtNum(diff.baselineMaxNumero)}) et ${fmtNum(diff.forgottenCistes.length)} oubliées">+${fmtNum(diff.newCistes.length)}</span>`
                 : ''
             }
           </button>
@@ -515,9 +524,7 @@ function startApp(
     document.getElementById('hdr-add-find')?.addEventListener('click', () => {
       openAddOrEditFindModal();
     });
-    document.getElementById('hdr-export-xls')?.addEventListener('click', () => {
-      onExportExcel();
-    });
+    cleanupHeaderExport = wireExportDropdown(appRoot, 'hdr-export', onExportExcel);
 
     appRoot.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {

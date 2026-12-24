@@ -1,21 +1,34 @@
-import { formatIsoFr } from '../excelEngine';
+import { formatIsoFr, formatNextVersions } from '../excelEngine';
 import {
   type AppContext,
   cisteNetUrl,
   esc,
   fmtNum,
+  forgottenBadgeHtml,
   formatLastFinderHtml,
+  foundBadgeHtml,
   isOwnHiddenCiste,
+  makeTablesSortable,
+  newBadgeHtml,
+  ownBadgeHtml,
+  premsBadgeHtml,
+  renderExportDropdownHtml,
   statusBadgeHtml,
+  wireExportDropdown,
 } from '../uiHelpers';
 
-type FeedSubTab = 'new' | 'prems' | 'status' | 'recent-finds';
+type FeedSubTab = 'new' | 'forgotten' | 'prems' | 'status' | 'recent-finds';
 
 export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
   let activeSubTab: FeedSubTab = ctx.snapshot ? 'new' : 'prems';
   let feedZoneFilter = 'ALL';
+  let cleanupExport: (() => void) | null = null;
 
   function draw() {
+    if (cleanupExport) {
+      cleanupExport();
+      cleanupExport = null;
+    }
     const snap = ctx.snapshot;
     const { diff, trackedData } = ctx;
     const syncDateFr = formatIsoFr(trackedData.syncedAt.slice(0, 10));
@@ -65,7 +78,7 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
       0
     );
 
-    const nextVer = snap ? snap.versionNum + 1 : 28;
+    const nextVersions = formatNextVersions(snap ? snap.versionNum : 27);
 
     container.innerHTML = `
       <!-- Excel Import / Status Card -->
@@ -106,9 +119,7 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
               <button class="btn btn-outline" type="button" id="btn-add-find-home">
                 ➕ Ajouter une trouvaille
               </button>
-              <button class="btn btn-gold" type="button" id="btn-export-home">
-                💾 Télécharger l'Excel mis à jour (v${nextVer}.xlsx)
-              </button>
+              ${renderExportDropdownHtml('home-export', "💾 Télécharger l'Excel mis à jour", nextVersions, 'btn btn-gold')}
             </div>
           </div>
         `
@@ -131,14 +142,14 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
         </div>
 
         <div class="kpi-card">
-          <div class="kpi-label">🆕 Nouvelles depuis votre Excel</div>
+          <div class="kpi-label" title="Cistes absentes de votre Excel avec un N° strictement supérieur au plus grand N° de votre Excel">🆕 Nouvelles depuis votre Excel</div>
           <div class="kpi-value" style="color: var(--amber);">
             ${snap ? `+${fmtNum(diff.newCistes.length)}` : fmtNum(trackedData.totalTrackedCistes)}
           </div>
           <div class="kpi-sub">
             ${
               snap
-                ? 'Apparues dans vos zones depuis la dernière MàJ'
+                ? `N° > #${fmtNum(diff.baselineMaxNumero)} (et ${fmtNum(diff.forgottenCistes.length)} oubliées ≤ #${fmtNum(diff.baselineMaxNumero)})`
                 : 'Cistes référencées dans les 35 zones suivies'
             }
           </div>
@@ -188,22 +199,25 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
           ${
             snap
               ? `
-            <button class="pill-btn ${activeSubTab === 'new' ? 'active' : ''}" data-sub="new">
-              🆕 Nouvelles cistes (${fmtNum(diff.newCistes.length)})
+            <button class="pill-btn ${activeSubTab === 'new' ? 'active' : ''}" data-sub="new" title="Cistes absentes de votre Excel avec un N° > #${fmtNum(diff.baselineMaxNumero)} (publiées après votre fichier).">
+              🆕 Nouvelles (${fmtNum(diff.newCistes.length)})
+            </button>
+            <button class="pill-btn ${activeSubTab === 'forgotten' ? 'active' : ''}" data-sub="forgotten" title="Cistes absentes de « Toutes les loc » avec un N° ≤ #${fmtNum(diff.baselineMaxNumero)} (anciennes cistes de zones non actualisées dans votre Excel ou nouvellement localisées).">
+              📌 Oubliées (${fmtNum(diff.forgottenCistes.length)})
             </button>
           `
               : ''
           }
-          <button class="pill-btn ${activeSubTab === 'prems' ? 'active' : ''}" data-sub="prems">
+          <button class="pill-btn ${activeSubTab === 'prems' ? 'active' : ''}" data-sub="prems" title="Cistes actives jamais encore trouvées par personne sur cistes.net (hors vos propres caches).">
             ⭐ Jamais trouvées / Prem's (${fmtNum(diff.premsOpportunities.length)})
           </button>
           ${
             snap
               ? `
-            <button class="pill-btn ${activeSubTab === 'status' ? 'active' : ''}" data-sub="status">
+            <button class="pill-btn ${activeSubTab === 'status' ? 'active' : ''}" data-sub="status" title="Cistes présentes dans votre Excel dont le statut (Active, Aurait disparu, Disparue) a changé sur cistes.net.">
               🔄 Changements de statut (${fmtNum(diff.statusChanges.length)})
             </button>
-            <button class="pill-btn ${activeSubTab === 'recent-finds' ? 'active' : ''}" data-sub="recent-finds">
+            <button class="pill-btn ${activeSubTab === 'recent-finds' ? 'active' : ''}" data-sub="recent-finds" title="Vos 50 dernières trouvailles enregistrées dans « Nos cistes trouvées ».">
               📝 Mes dernières trouvailles (compléter communes / notes)
             </button>
           `
@@ -270,12 +284,11 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
     const fileInput = container.querySelector('#xls-file-input') as HTMLInputElement | null;
     const btnReplace = container.querySelector('#btn-replace-xls');
     const btnAddFind = container.querySelector('#btn-add-find-home');
-    const btnExport = container.querySelector('#btn-export-home');
 
     if (dropzone && fileInput) {
       dropzone.addEventListener('click', (ev) => {
         const tgt = ev.target as HTMLElement;
-        if (tgt.closest('#btn-add-find-home') || tgt.closest('#btn-export-home')) {
+        if (tgt.closest('#btn-add-find-home') || tgt.closest('#home-export-wrap')) {
           return;
         }
         fileInput.click();
@@ -311,12 +324,7 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
         ctx.openAddOrEditFindModal();
       });
     }
-    if (btnExport) {
-      btnExport.addEventListener('click', (e) => {
-        e.stopPropagation();
-        ctx.onExportExcel();
-      });
-    }
+    cleanupExport = wireExportDropdown(container, 'home-export', ctx.onExportExcel);
 
     container.querySelector('#kpi-starred')?.addEventListener('click', () => {
       ctx.navigateTo('explorer', { presetMode: 'starred' });
@@ -365,6 +373,8 @@ export function renderHomeView(container: HTMLElement, ctx: AppContext): void {
         ctx.navigateTo('explorer', { zoneFilter: sheet, presetMode: 'todo' });
       });
     });
+
+    makeTablesSortable(container);
   }
 
   draw();
@@ -393,7 +403,7 @@ function renderFeedTable(
               <th>Dép.</th>
               <th>Commune</th>
               <th>Commentaire</th>
-              <th>Action</th>
+              <th data-nosort>Action</th>
             </tr>
           </thead>
           <tbody>
@@ -469,8 +479,8 @@ function renderFeedTable(
                 <td><a href="${cisteNetUrl(ciste.numero)}" target="_blank" rel="noopener"><strong>#${ciste.numero}</strong></a></td>
                 <td>
                   ${esc(ciste.nom)}
-                  ${isOwn ? `<span class="badge badge-amber" style="margin-left:5px;">🎁 Ma ciste (${esc(ctx.cacheurData.pseudo)})</span>` : ''}
-                  ${ciste.isFound ? '<span class="badge badge-green" style="margin-left:5px;">✔ Dans mon carnet</span>' : ''}
+                  ${isOwn ? `<span style="margin-left:5px;">${ownBadgeHtml(ctx.cacheurData.pseudo)}</span>` : ''}
+                  ${ciste.isFound ? `<span style="margin-left:5px;">${foundBadgeHtml()}</span>` : ''}
                 </td>
                 <td>${esc(ciste.sheetName)}</td>
                 <td>${esc(ciste.localisation)}</td>
@@ -492,7 +502,11 @@ function renderFeedTable(
   }
 
   const sourceList =
-    subTab === 'new' ? ctx.diff.newCistes : ctx.diff.premsOpportunities;
+    subTab === 'new'
+      ? ctx.diff.newCistes
+      : subTab === 'forgotten'
+      ? ctx.diff.forgottenCistes
+      : ctx.diff.premsOpportunities;
   const filtered = sourceList.filter(
     (c) => zoneFilter === 'ALL' || c.sheetName === zoneFilter
   );
@@ -511,7 +525,7 @@ function renderFeedTable(
       <table class="data-table">
         <thead>
           <tr>
-            <th>🧺</th>
+            <th data-nosort>🧺</th>
             <th>N°</th>
             <th>Nom de la ciste</th>
             <th>Zone</th>
@@ -546,9 +560,11 @@ function renderFeedTable(
                   </td>
                   <td>
                     ${esc(c.nom)}
-                    ${isOwn ? '<span class="badge badge-amber" style="margin-left:5px;">🎁 Ma ciste</span>' : ''}
-                    ${c.isFound ? '<span class="badge badge-green" style="margin-left:5px;">✔ Dans mon carnet</span>' : ''}
-                    ${c.isPrems && !isOwn ? '<span class="badge badge-amber" style="margin-left:5px;">Prem\'s !</span>' : ''}
+                    ${isOwn ? `<span style="margin-left:5px;">${ownBadgeHtml()}</span>` : ''}
+                    ${c.isNewSinceImport ? `<span style="margin-left:5px;">${newBadgeHtml(ctx.diff.baselineMaxNumero)}</span>` : ''}
+                    ${c.isForgottenSinceImport ? `<span style="margin-left:5px;">${forgottenBadgeHtml(ctx.diff.baselineMaxNumero)}</span>` : ''}
+                    ${c.isFound ? `<span style="margin-left:5px;">${foundBadgeHtml()}</span>` : ''}
+                    ${c.isPrems && !isOwn ? `<span style="margin-left:5px;">${premsBadgeHtml()}</span>` : ''}
                   </td>
                   <td><span class="badge badge-green">${esc(c.sheetName)}</span></td>
                   <td>${esc(c.localisation)}</td>

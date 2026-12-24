@@ -5,8 +5,12 @@ import {
   cisteNetUrl,
   esc,
   fmtNum,
+  forgottenBadgeHtml,
   formatLastFinderHtml,
   isOwnHiddenCiste,
+  newBadgeHtml,
+  ownBadgeHtml,
+  premsBadgeHtml,
 } from '../uiHelpers';
 
 export function renderPersonalMapView(
@@ -294,9 +298,10 @@ export function renderPersonalMapView(
               <div>
                 <a href="${cisteNetUrl(c.numero)}" target="_blank" rel="noopener"><strong>#${c.numero}</strong></a>
                 — <strong>${esc(c.nom)}</strong>
-                ${isOwn ? '<span class="badge badge-amber" style="margin-left:4px;">🎁 Ma ciste</span>' : ''}
-                ${c.isNewSinceImport ? '<span class="badge badge-amber" style="margin-left:4px;">Nouvelle</span>' : ''}
-                ${c.isPrems && !isOwn ? '<span class="badge badge-amber" style="margin-left:4px;">Prem\'s</span>' : ''}
+                ${isOwn ? `<span style="margin-left:4px;">${ownBadgeHtml()}</span>` : ''}
+                ${c.isNewSinceImport ? `<span style="margin-left:4px;">${newBadgeHtml(ctx.diff.baselineMaxNumero)}</span>` : ''}
+                ${c.isForgottenSinceImport ? `<span style="margin-left:4px;">${forgottenBadgeHtml(ctx.diff.baselineMaxNumero)}</span>` : ''}
+                ${c.isPrems && !isOwn ? `<span style="margin-left:4px;">${premsBadgeHtml()}</span>` : ''}
               </div>
               <button class="star-btn" data-star="${c.numero}" title="Panier de sortie">${isStar ? '⭐' : '☆'}</button>
             </div>

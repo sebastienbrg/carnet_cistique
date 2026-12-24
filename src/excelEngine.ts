@@ -41,8 +41,21 @@ export function formatIsoFr(iso: string): string {
 }
 
 function extractVersionNumber(fileName: string): number {
-  const m = /v(\d+)/i.exec(fileName);
-  return m ? parseInt(m[1], 10) : 27;
+  const m = /v(\d+(?:\.\d+)?)/i.exec(fileName);
+  return m ? parseFloat(m[1]) : 27;
+}
+
+export function formatNextVersions(versionNum: number): {
+  minor: string;
+  major: string;
+} {
+  const safe = Number.isFinite(versionNum) && versionNum > 0 ? versionNum : 27;
+  const major = Math.floor(safe);
+  const minor = Math.round((safe - major) * 10);
+  return {
+    minor: `${major}.${minor + 1}`,
+    major: `${major + 1}.0`,
+  };
 }
 
 export function parseUserExcel(
@@ -203,10 +216,18 @@ export function buildEnrichedCatalog(
   );
   const baseline = snapshot ? snapshot.baselineLocStatus : null;
   const hasBaseline = baseline && Object.keys(baseline).length > 0;
+  let baselineMaxNumero = 0;
+  if (hasBaseline && baseline) {
+    for (const k of Object.keys(baseline)) {
+      const n = Number(k);
+      if (n > baselineMaxNumero) baselineMaxNumero = n;
+    }
+  }
 
   const allCistes: EnrichedCiste[] = [];
   const byNumero = new Map<number, EnrichedCiste>();
   const newCistes: EnrichedCiste[] = [];
+  const forgottenCistes: EnrichedCiste[] = [];
   const statusChanges: {
     ciste: EnrichedCiste;
     oldStatut: string;
@@ -221,7 +242,13 @@ export function buildEnrichedCatalog(
         Boolean(ownLow) && cacheur.trim().toLowerCase() === ownLow;
       const isFound = foundSet.has(numero);
       const prevStatut = hasBaseline ? baseline[numero] : undefined;
-      const isNewSinceImport = Boolean(hasBaseline && prevStatut === undefined);
+      const isMissingFromBaseline = Boolean(
+        hasBaseline && prevStatut === undefined
+      );
+      const isNewSinceImport =
+        isMissingFromBaseline && numero > baselineMaxNumero;
+      const isForgottenSinceImport =
+        isMissingFromBaseline && numero <= baselineMaxNumero;
       const isNeverFound = !trouveeLe || /^-+$/.test(trouveeLe.trim());
       // One never hunts one's own hidden cistes!
       const isPrems = !isFound && !isOwnHidden && statut === 'A' && isNeverFound;
@@ -243,6 +270,7 @@ export function buildEnrichedCatalog(
         isFound,
         isOwnHidden,
         isNewSinceImport,
+        isForgottenSinceImport,
         isPrems,
         prevStatut,
       };
@@ -254,6 +282,8 @@ export function buildEnrichedCatalog(
 
       if (isNewSinceImport) {
         newCistes.push(item);
+      } else if (isForgottenSinceImport) {
+        forgottenCistes.push(item);
       } else if (prevStatut && prevStatut !== statut) {
         statusChanges.push({
           ciste: item,
@@ -279,6 +309,7 @@ export function buildEnrichedCatalog(
   }
 
   newCistes.sort((a, b) => b.numero - a.numero);
+  forgottenCistes.sort((a, b) => b.numero - a.numero);
   premsOpportunities.sort((a, b) => b.numero - a.numero);
   statusChanges.sort((a, b) => b.ciste.numero - a.ciste.numero);
 
@@ -287,6 +318,8 @@ export function buildEnrichedCatalog(
     byNumero,
     diff: {
       newCistes,
+      forgottenCistes,
+      baselineMaxNumero,
       statusChanges,
       premsOpportunities,
       resolvedNaCount,
@@ -437,8 +470,9 @@ function buildFoundWorksheet(
  */
 export function generateUpdatedWorkbookBytes(
   snapshot: UserWorkbookSnapshot,
-  trackedData: TrackedData
-): { bytes: Uint8Array; suggestedFileName: string; nextVersion: number } {
+  trackedData: TrackedData,
+  incrementType: 'minor' | 'major' = 'minor'
+): { bytes: Uint8Array; suggestedFileName: string; nextVersion: string } {
   const wb = XLSX.read(snapshot.rawExcelBuffer, {
     type: 'array',
     cellFormula: true,
@@ -582,7 +616,7 @@ export function generateUpdatedWorkbookBytes(
   );
 
   // 6. Append version entry to "mode d'emploi"
-  const nextVersion = snapshot.versionNum + 1;
+  const nextVersion = formatNextVersions(snapshot.versionNum)[incrementType];
   if (wb.SheetNames.includes("mode d'emploi")) {
     const wsMode = wb.Sheets["mode d'emploi"];
     const range = wsMode['!ref']
@@ -620,8 +654,8 @@ export function generateUpdatedWorkbookBytes(
 
   const baseName = snapshot.fileName
     .replace(/\.(xls|xlsx)$/i, '')
-    .replace(/v\d+/i, `v${nextVersion}`);
-  const suggestedFileName = /v\d+/i.test(baseName)
+    .replace(/v\d+(?:\.\d+)?/i, `v${nextVersion}`);
+  const suggestedFileName = /v\d+(?:\.\d+)?/i.test(baseName)
     ? `${baseName}.xlsx`
     : `${baseName} v${nextVersion}.xlsx`;
 

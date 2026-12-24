@@ -5,8 +5,13 @@ import {
   cisteNetUrl,
   esc,
   fmtNum,
+  forgottenBadgeHtml,
   formatLastFinderHtml,
+  foundBadgeHtml,
   isOwnHiddenCiste,
+  newBadgeHtml,
+  ownBadgeHtml,
+  premsBadgeHtml,
   statusBadgeHtml,
 } from '../uiHelpers';
 
@@ -34,6 +39,9 @@ export function renderExplorerView(
   let searchQuery = initOpts?.cacheurFilter || '';
   let page = 0;
   const pageSize = 100;
+  type SortKey = 'numero' | 'nom' | 'zone' | 'loc' | 'cacheur' | 'date' | 'statut';
+  let sortKey: SortKey = mode === 'found' ? 'date' : 'numero';
+  let sortDir: 'asc' | 'desc' = 'desc';
 
   function buildCombinedItems(): {
     catalogItems: ExplorerItem[];
@@ -88,6 +96,7 @@ export function renderExplorerView(
           isFound: true,
           isOwnHidden: false,
           isNewSinceImport: false,
+          isForgottenSinceImport: false,
           isPrems: false,
           isOutsideTrackedZones: true,
           myFind: fc,
@@ -119,6 +128,7 @@ export function renderExplorerView(
         if (mode === 'active' && (c.isOwnHidden || c.statut !== 'A'))
           return false;
         if (mode === 'new' && !c.isNewSinceImport) return false;
+        if (mode === 'forgotten' && !c.isForgottenSinceImport) return false;
         if (mode === 'prems' && !c.isPrems) return false;
         if (mode === 'starred' && !ctx.starred.has(c.numero)) return false;
         if (mode === 'found' && !c.isFound) return false;
@@ -135,12 +145,42 @@ export function renderExplorerView(
         return true;
       })
       .sort((a, b) => {
-        if (mode === 'found' && a.myFind && b.myFind) {
-          const da = a.myFind.dateIso || '';
-          const db = b.myFind.dateIso || '';
-          if (da !== db) return db.localeCompare(da);
+        const mult = sortDir === 'asc' ? 1 : -1;
+        const cmpStr = (sa: string, sb: string) =>
+          sa.localeCompare(sb, 'fr', { numeric: true, sensitivity: 'base' }) * mult;
+        switch (sortKey) {
+          case 'numero':
+            return (a.numero - b.numero) * mult;
+          case 'nom':
+            return cmpStr(a.nom, b.nom);
+          case 'zone':
+            return cmpStr(a.sheetName, b.sheetName);
+          case 'loc': {
+            const la = (mode === 'found' && a.myFind?.commune) || a.localisation;
+            const lb = (mode === 'found' && b.myFind?.commune) || b.localisation;
+            return cmpStr(la, lb);
+          }
+          case 'cacheur':
+            return cmpStr(a.cacheur, b.cacheur);
+          case 'statut':
+            return cmpStr(a.statut, b.statut);
+          case 'date': {
+            if (mode === 'found') {
+              const da = a.myFind?.dateIso || '';
+              const db = b.myFind?.dateIso || '';
+              if (da !== db) return da.localeCompare(db) * mult;
+            } else {
+              const parseFr = (s: string) => {
+                const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec((s || '').trim());
+                return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
+              };
+              const da = parseFr(a.trouveeLe);
+              const db = parseFr(b.trouveeLe);
+              if (da !== db) return da.localeCompare(db) * mult;
+            }
+            return (a.numero - b.numero) * mult;
+          }
         }
-        return b.numero - a.numero;
       });
   }
 
@@ -185,18 +225,19 @@ export function renderExplorerView(
         <div class="pill-group" style="margin-bottom: 12px;">
           ${
             ctx.snapshot
-              ? `<button class="pill-btn ${mode === 'todo' ? 'active' : ''}" data-mode="todo">🎯 À chercher (Actives non trouvées)</button>
-                 <button class="pill-btn ${mode === 'new' ? 'active' : ''}" data-mode="new">🆕 Nouvelles (${fmtNum(ctx.diff.newCistes.length)})</button>`
-              : `<button class="pill-btn ${mode === 'active' ? 'active' : ''}" data-mode="active">🟢 Toutes les actives</button>`
+              ? `<button class="pill-btn ${mode === 'todo' ? 'active' : ''}" data-mode="todo" title="Cistes actives dans vos zones suivies que vous n'avez pas encore trouvées (hors vos propres caches).">🎯 À chercher (Actives non trouvées)</button>
+                 <button class="pill-btn ${mode === 'new' ? 'active' : ''}" data-mode="new" title="Cistes absentes de votre Excel avec un N° > #${fmtNum(ctx.diff.baselineMaxNumero)} (publiées après votre fichier).">🆕 Nouvelles (${fmtNum(ctx.diff.newCistes.length)})</button>
+                 <button class="pill-btn ${mode === 'forgotten' ? 'active' : ''}" data-mode="forgotten" title="Cistes absentes de « Toutes les loc » avec un N° ≤ #${fmtNum(ctx.diff.baselineMaxNumero)} (anciennes cistes de zones non actualisées dans votre Excel ou nouvellement localisées).">📌 Oubliées (${fmtNum(ctx.diff.forgottenCistes.length)})</button>`
+              : `<button class="pill-btn ${mode === 'active' ? 'active' : ''}" data-mode="active" title="Toutes les cistes actives dans les 35 zones suivies.">🟢 Toutes les actives</button>`
           }
-          <button class="pill-btn ${mode === 'prems' ? 'active' : ''}" data-mode="prems">⭐ Prem's (${fmtNum(ctx.diff.premsOpportunities.length)})</button>
-          <button class="pill-btn ${mode === 'starred' ? 'active' : ''}" data-mode="starred">🧺 Mon Panier de sortie (${fmtNum(ctx.starred.size)})</button>
+          <button class="pill-btn ${mode === 'prems' ? 'active' : ''}" data-mode="prems" title="Cistes actives jamais encore trouvées par personne sur cistes.net (hors vos propres caches).">⭐ Prem's (${fmtNum(ctx.diff.premsOpportunities.length)})</button>
+          <button class="pill-btn ${mode === 'starred' ? 'active' : ''}" data-mode="starred" title="Cistes ajoutées à votre panier de sortie (icône ☆ / ⭐) pour préparer votre prochaine balade.">🧺 Mon Panier de sortie (${fmtNum(ctx.starred.size)})</button>
           ${
             ctx.snapshot
-              ? `<button class="pill-btn ${mode === 'found' ? 'active' : ''}" data-mode="found">✅ Déjà trouvées (${fmtNum(totalUniqueFound)})</button>`
+              ? `<button class="pill-btn ${mode === 'found' ? 'active' : ''}" data-mode="found" title="Toutes les cistes enregistrées dans l'onglet « Nos cistes trouvées » de votre carnet.">✅ Déjà trouvées (${fmtNum(totalUniqueFound)})</button>`
               : ''
           }
-          <button class="pill-btn ${mode === 'all' ? 'active' : ''}" data-mode="all">📚 Tout le catalogue suivi (${fmtNum(catalogItems.length)})</button>
+          <button class="pill-btn ${mode === 'all' ? 'active' : ''}" data-mode="all" title="Toutes les cistes (actives, disparues, trouvées…) des 35 zones + zz-non localisées.">📚 Tout le catalogue suivi (${fmtNum(catalogItems.length)})</button>
         </div>
 
         <div class="filter-bar" style="margin-bottom: 0;">
@@ -272,22 +313,33 @@ export function renderExplorerView(
         </div>
 
         <div class="table-wrap">
-          <table class="data-table">
+          <table class="data-table" data-manual-sort="true">
             <thead>
               <tr>
-                <th class="no-print">🧺</th>
-                <th>N°</th>
-                <th>Nom de la ciste</th>
-                <th>Zone</th>
-                <th>Localisation / Commune</th>
-                <th>Cacheur</th>
-                ${
-                  showMyFindCol
-                    ? '<th>Trouvée par nous &amp; Note</th>'
-                    : '<th title="Date de la dernière visite enregistrée sur cistes.net (tous chercheurs confondus)">Dernier trouveur</th>'
-                }
-                <th>Statut</th>
-                <th class="no-print">Mon carnet</th>
+                ${(() => {
+                  const thSort = (k: SortKey, label: string, tip = '') => {
+                    const active = sortKey === k;
+                    const ind = active ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ' ⇅';
+                    const aria = active ? ` aria-sort="${sortDir === 'asc' ? 'ascending' : 'descending'}"` : '';
+                    const titleAttr = tip ? ` title="${esc(tip)}"` : '';
+                    return `<th class="sortable-th" data-sort-key="${k}"${aria}${titleAttr}>${label}<span class="sort-ind">${ind}</span></th>`;
+                  };
+                  return `
+                    <th class="no-print" data-nosort>🧺</th>
+                    ${thSort('numero', 'N°')}
+                    ${thSort('nom', 'Nom de la ciste')}
+                    ${thSort('zone', 'Zone')}
+                    ${thSort('loc', 'Localisation / Commune')}
+                    ${thSort('cacheur', 'Cacheur')}
+                    ${
+                      showMyFindCol
+                        ? thSort('date', 'Trouvée par nous &amp; Note')
+                        : thSort('date', 'Dernier trouveur', 'Date de la dernière visite enregistrée sur cistes.net (tous chercheurs confondus)')
+                    }
+                    ${thSort('statut', 'Statut')}
+                    <th class="no-print" data-nosort>Mon carnet</th>
+                  `;
+                })()}
               </tr>
             </thead>
             <tbody>
@@ -316,11 +368,12 @@ export function renderExplorerView(
                             </td>
                             <td>
                               ${esc(c.nom)}
-                              ${isOwn ? '<span class="badge badge-amber" style="margin-left:4px;">🎁 Ma ciste</span>' : ''}
-                              ${c.isOutsideTrackedZones ? `<span class="badge badge-blue" style="margin-left:4px;">Hors zones (${esc(c.dept)})</span>` : ''}
-                              ${c.isNewSinceImport ? '<span class="badge badge-amber" style="margin-left:4px;">Nouvelle</span>' : ''}
-                              ${c.isPrems && !isOwn ? '<span class="badge badge-amber" style="margin-left:4px;">Prem\'s</span>' : ''}
-                              ${c.isFound && mode !== 'found' ? '<span class="badge badge-green" style="margin-left:4px;">✔ Dans mon carnet</span>' : ''}
+                              ${isOwn ? `<span style="margin-left:4px;">${ownBadgeHtml()}</span>` : ''}
+                              ${c.isOutsideTrackedZones ? `<span class="badge badge-blue" style="margin-left:4px;" title="Ciste trouvée en dehors de vos 35 zones suivies">Hors zones (${esc(c.dept)})</span>` : ''}
+                              ${c.isNewSinceImport ? `<span style="margin-left:4px;">${newBadgeHtml(ctx.diff.baselineMaxNumero)}</span>` : ''}
+                              ${c.isForgottenSinceImport ? `<span style="margin-left:4px;">${forgottenBadgeHtml(ctx.diff.baselineMaxNumero)}</span>` : ''}
+                              ${c.isPrems && !isOwn ? `<span style="margin-left:4px;">${premsBadgeHtml()}</span>` : ''}
+                              ${c.isFound && mode !== 'found' ? `<span style="margin-left:4px;">${foundBadgeHtml()}</span>` : ''}
                             </td>
                             <td>${
                               c.isOutsideTrackedZones
@@ -378,6 +431,22 @@ export function renderExplorerView(
           zoneFilter = 'ALL';
         }
         mode = nextMode;
+        sortKey = mode === 'found' ? 'date' : 'numero';
+        sortDir = 'desc';
+        page = 0;
+        draw();
+      });
+    });
+
+    container.querySelectorAll('th[data-sort-key]').forEach((th) => {
+      th.addEventListener('click', () => {
+        const k = (th as HTMLElement).dataset.sortKey as SortKey;
+        if (sortKey === k) {
+          sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+        } else {
+          sortKey = k;
+          sortDir = k === 'numero' || k === 'date' ? 'desc' : 'asc';
+        }
         page = 0;
         draw();
       });
